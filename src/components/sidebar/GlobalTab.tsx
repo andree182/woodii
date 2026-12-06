@@ -3,6 +3,7 @@ import { InsulationConfig, ProjectState, SideCoverConfig } from '../../types';
 import {
   DEFAULT_INSULATION_CONFIG,
   getFloorHeight,
+  getFloorJoistHeightAtLevel,
   getJoistHeight,
   isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
@@ -30,6 +31,7 @@ export default function GlobalTab() {
     addFloor,
     removeLastFloor,
     setFloorHeight,
+    setFloorJoistHeight,
     resetProject,
   } = useProjectStore();
 
@@ -620,52 +622,124 @@ export default function GlobalTab() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
           {floors.map((floor) => {
             const effectiveH = getFloorHeight(floor, dimensions);
+            const effectiveJoistH = getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig);
             return (
               <div
                 key={floor.id}
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
+                  flexDirection: 'column',
+                  gap: '6px',
                   padding: '6px 8px',
                   backgroundColor: '#1a1a1a',
                   border: '1px solid #333',
                   borderRadius: '6px',
                 }}
               >
-                <span style={{ fontSize: '11px', color: '#ccc' }}>
+                <span style={{ fontSize: '11px', color: '#eee', fontWeight: 600 }}>
                   {floor.level === 0 ? 'Ground Floor' : `Floor ${floor.level + 1}`}
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <label style={{ fontSize: '10px', color: '#888' }}>H (m):</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0.3"
-                    max="5.0"
-                    value={effectiveH}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
-                        setFloorHeight(floor.id, v);
-                      }
-                    }}
-                    style={{
-                      width: '68px',
-                      padding: '4px 6px',
-                      backgroundColor: '#121212',
-                      border: '1px solid #444',
-                      borderRadius: '4px',
-                      color: '#fff',
-                      fontSize: '11px',
-                      textAlign: 'right',
-                    }}
-                  />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                    <label style={{ fontSize: '10px', color: '#888' }}>H (m):</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.3"
+                      max="5.0"
+                      value={effectiveH}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                          setFloorHeight(floor.id, v);
+                        }
+                      }}
+                      style={{
+                        width: '62px',
+                        padding: '4px 5px',
+                        backgroundColor: '#121212',
+                        border: '1px solid #444',
+                        borderRadius: '4px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        textAlign: 'right',
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                    <label style={{ fontSize: '10px', color: '#888' }}>Joist (m):</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.06"
+                      max="0.40"
+                      value={effectiveJoistH}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.06 && v <= 0.4) {
+                          setFloorJoistHeight(floor.id, v);
+                        }
+                      }}
+                      style={{
+                        width: '62px',
+                        padding: '4px 5px',
+                        backgroundColor: '#121212',
+                        border: '1px solid #444',
+                        borderRadius: '4px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        textAlign: 'right',
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             );
           })}
+          {isRoofFloorEnabled(roof) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                padding: '6px 8px',
+                backgroundColor: '#1a1a1a',
+                border: '1px solid #333',
+                borderRadius: '6px',
+              }}
+            >
+              <span style={{ fontSize: '11px', color: '#ff8c00', fontWeight: 600 }}>
+                Attic / Roof Floor
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <label style={{ fontSize: '10px', color: '#888' }}>Joist (m):</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.06"
+                  max="0.40"
+                  value={getFloorJoistHeightAtLevel(floors.length, floors, roof, structuralConfig)}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.06 && v <= 0.4) {
+                      setFloorJoistHeight('floor-roof', v);
+                    }
+                  }}
+                  style={{
+                    width: '62px',
+                    padding: '4px 5px',
+                    backgroundColor: '#121212',
+                    border: '1px solid #444',
+                    borderRadius: '4px',
+                    color: '#fff',
+                    fontSize: '11px',
+                    textAlign: 'right',
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button

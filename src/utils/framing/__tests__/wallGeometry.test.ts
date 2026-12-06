@@ -460,6 +460,34 @@ describe('Wall Geometry & Framing Invariants', () => {
     const expectedRidgeBase = 4.5 + (4.0 / 2 + 0.15 / 2) * Math.tan((25 * Math.PI) / 180);
     expect(ridge.position[1] - ridge.size[1] / 2).toBeCloseTo(expectedRidgeBase, 4);
 
+    // Supports independent per-floor joist heights (ground=0.18, floor-1=0.24, attic=0.10)
+    const perFloorJoists = makeProjectState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },
+      roof: { ...base.roof, hasRoofFloor: true, roofFloorJoistHeight: 0.10 },
+    });
+    perFloorJoists.floors = [
+      { ...perFloorJoists.floors[0], height: 2.6, joistHeight: 0.18 },
+      {
+        id: 'floor-1',
+        level: 1,
+        height: 2.0,
+        joistHeight: 0.24,
+        walls: createOuterWalls(4.0, 3.0, 0.15, 1),
+        internalWalls: [],
+      },
+    ];
+    const pfJoists = generateFloorJoists(perFloorJoists);
+    const pfWalls = generateWalls(perFloorJoists);
+    expect(pfJoists.find((m) => m.id === 'floor-rim-front-0')!.size[1]).toBeCloseTo(0.18, 4);
+    expect(pfJoists.find((m) => m.id === 'floor-rim-front-1')!.size[1]).toBeCloseTo(0.24, 4);
+    expect(pfJoists.find((m) => m.id === 'floor-rim-front-2')!.size[1]).toBeCloseTo(0.10, 4);
+    // Floor 0 walls must stop underneath Floor 1's 0.24m joists (2.6 - 0.24 = 2.36m)
+    const pf0Top = pfWalls.find((m) => m.floorId === 'floor-0' && m.id.includes('wall-top-plate-1'))!;
+    expect(pf0Top.position[1] + pf0Top.size[1] / 2).toBeCloseTo(2.36, 4);
+    // Floor 1 walls must stop underneath Attic's 0.10m joists (4.6 - 0.10 = 4.50m)
+    const pf1Top = pfWalls.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-top-plate-1'))!;
+    expect(pf1Top.position[1] + pf1Top.size[1] / 2).toBeCloseTo(4.50, 4);
+
     // Supports knee-wall loft floors down to 0.3m without negative stud heights
     const lowLoft = makeProjectState({
       dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },

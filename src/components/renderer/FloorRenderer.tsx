@@ -2,11 +2,12 @@ import { Floor } from '../../types';
 import { useProjectStore } from '../../store';
 import { Shape, Path } from 'three';
 import { getMaterialProps } from './materialProps';
-import { getFloorBaseElevation, getFloorHeight, getJoistHeight } from '../../utils/wallGeometry';
+import { getFloorBaseElevation, getFloorHeight, getFloorJoistHeightAtLevel } from '../../utils/wallGeometry';
 
 export default function FloorRenderer({ floor }: { floor: Floor }) {
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
+  const roof = useProjectStore((state) => state.roof);
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
@@ -15,7 +16,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
 
   const { width, depth } = dimensions;
   const floorY = getFloorBaseElevation(floors, floor.level, dimensions);
-  const joistHeight = getJoistHeight(structuralConfig);
+  const joistHeight = getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig);
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, floor.id, '#555555');
 
   const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;

@@ -4,6 +4,7 @@ import {
   clampOpeningRect,
   getFloorBaseElevation,
   getFloorHeight,
+  getFloorJoistHeightAtLevel,
   getWallLength,
   isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
@@ -32,9 +33,11 @@ export default function SelectionTab() {
     setRoofConfig,
     setTopCoverConfig,
     roofCovers,
+    structuralConfig,
     setRoofCoversConfig,
     setFloorOpening,
     setFloorHeight,
+    setFloorJoistHeight,
     resetProject,
   } = useProjectStore();
 
@@ -548,6 +551,12 @@ export default function SelectionTab() {
 
               const floorElev = getFloorBaseElevation(floors, floor.level, dimensions);
               const floorH = getFloorHeight(floor, dimensions);
+              const floorJoistH = getFloorJoistHeightAtLevel(
+                isRoofFloor ? floors.length : floor.level,
+                floors,
+                roof,
+                structuralConfig
+              );
 
               return (
                 <div style={{ fontSize: '12px', color: '#aaa', display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -581,6 +590,32 @@ export default function SelectionTab() {
                       />
                     </div>
                   )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <label style={{ fontSize: '11px', color: '#aaa' }}>Floor Joist Height (m):</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.06"
+                      max="0.40"
+                      value={floorJoistH}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.06 && v <= 0.4) {
+                          setFloorJoistHeight(isRoofFloor ? 'floor-roof' : floor.id, v);
+                        }
+                      }}
+                      style={{
+                        width: '80px',
+                        padding: '5px 6px',
+                        backgroundColor: '#121212',
+                        border: '1px solid #444',
+                        borderRadius: '4px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        textAlign: 'right',
+                      }}
+                    />
+                  </div>
                   {!isRoofFloor && <div>Walls count: <strong style={{ color: '#fff' }}>{floor.walls.length}</strong></div>}
                   
                   <div style={{ borderTop: '1px solid #333', paddingTop: '10px', marginTop: '4px' }}>

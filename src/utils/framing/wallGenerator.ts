@@ -8,7 +8,7 @@ import {
   getFloorHeight,
   getFloorWallBaseHeight,
   getInteriorRoomBounds,
-  getJoistHeight,
+  getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
@@ -514,13 +514,13 @@ export function generateWalls(state: ProjectState): FramingMember[] {
   const { outer, middle, inner } = getWallLayers(state);
   const wallLz = (inner - outer) / 2;
   const wallBlocking = Boolean(state.structuralConfig?.wallBlocking);
-  const joistHeight = getJoistHeight(state.structuralConfig);
   const hasRoofFloor = isRoofFloorEnabled(state.roof);
   const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, { outer, middle, inner });
 
   state.floors.forEach((floor) => {
     const isTopFloor = floor.level === totalFloors - 1;
     const floorHeight = getFloorHeight(floor, state.dimensions);
+    const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
     const wallYOffset = getFloorBaseElevation(state.floors, floor.level, state.dimensions);
     const floorInternalWalls = floor.internalWalls || [];
     const outerWallThickness = floor.walls[0]?.thickness ?? outer + middle + inner;
@@ -561,7 +561,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
       if (isTopFloor && hasRoofFloor) {
         // 1. Room wall framing stops below the attic/ceiling floor joists (`floorHeight - joistHeight`)
         //    with standard horizontal double top plates so the ceiling floor frame lies ON TOP of them.
-        const roomWallHeight = floorHeight - joistHeight;
+        const roomWallHeight = Math.max(DEFAULT_LUMBER_THICKNESS * 2, floorHeight - joistHeight);
         generateSingleWallFraming(
           {
             floorId: floor.id,

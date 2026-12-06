@@ -33,7 +33,7 @@ import {
   getFloorWallBaseHeight,
   getInteriorRoomBounds,
   getInternalWallThickness,
-  getJoistHeight,
+  getJoistHeightAboveFloor,
   getOuterWallHeightAt,
   getRoofUndersideLocalHeight,
   getWallLength,
@@ -261,10 +261,10 @@ function applyDimensionsChange(state: ProjectState, newDims: Dimensions): Partia
   const oldBounds = getInteriorRoomBounds(state.dimensions, state.wallLayers);
   const newBounds = getInteriorRoomBounds(newDims, state.wallLayers);
   const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
-  const joistHeight = getJoistHeight(state.structuralConfig);
 
   const newFloors = state.floors.map((floor) => {
     const floorH = getFloorHeight(floor, newDims);
+    const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
     const relocatedWalls = recalculateWallCoordinates(newDims.width, newDims.depth, floor.walls);
     const updatedWalls = relocatedWalls.map((wall) => ({
       ...wall,
@@ -318,10 +318,10 @@ function applyWallLayersChange(
   const totalFloors = state.floors.length;
   const oldBounds = getInteriorRoomBounds(state.dimensions, state.wallLayers);
   const newBounds = getInteriorRoomBounds(state.dimensions, newLayers);
-  const joistHeight = getJoistHeight(state.structuralConfig);
 
   const updatedFloors = state.floors.map((floor) => {
     const floorH = getFloorHeight(floor, state.dimensions);
+    const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
     const thickenedWalls = floor.walls.map((wall) => ({
       ...wall,
       thickness: totalThickness,
@@ -384,6 +384,7 @@ interface ProjectStore extends ProjectState {
   addFloor: () => void;
   removeLastFloor: () => void;
   setFloorHeight: (floorId: string, height: number | undefined) => void;
+  setFloorJoistHeight: (floorId: string, joistHeight: number | undefined) => void;
   selectObject: (id: string | null, type: UIState['selectedType']) => void;
 
   // Custom functions to add/modify objects
@@ -516,10 +517,10 @@ export const useProjectStore = create<ProjectStore>()(
         const nextRoof = { ...state.roof, ...config };
         const totalFloors = state.floors.length;
         const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
-        const joistHeight = getJoistHeight(state.structuralConfig);
         const nextFloors = state.floors.map((floor) => {
           if (floor.level !== totalFloors - 1) return floor;
           const floorH = getFloorHeight(floor, state.dimensions);
+          const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, nextRoof, state.structuralConfig);
           return {
             ...floor,
             walls: floor.walls.map((wall) => ({
@@ -604,7 +605,6 @@ export const useProjectStore = create<ProjectStore>()(
             ? undefined
             : Math.max(MIN_FLOOR_HEIGHT, Math.min(5.0, height));
         const totalFloors = state.floors.length;
-        const joistHeight = getJoistHeight(state.structuralConfig);
         const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
 
         return {
@@ -612,6 +612,7 @@ export const useProjectStore = create<ProjectStore>()(
             if (floor.id !== floorId) return floor;
             const nextFloor = { ...floor, height: clampedHeight };
             const floorH = getFloorHeight(nextFloor, state.dimensions);
+            const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
             return {
               ...nextFloor,
               walls: floor.walls.map((wall) => ({
@@ -631,6 +632,50 @@ export const useProjectStore = create<ProjectStore>()(
         };
       }),
 
+      setFloorJoistHeight: (floorId, joistHeight) => set((state) => {
+        const clamped =
+          joistHeight === undefined || !Number.isFinite(joistHeight)
+            ? undefined
+            : Math.max(0.06, Math.min(0.4, joistHeight));
+        const totalFloors = state.floors.length;
+        const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
+
+        const nextRoof =
+          floorId === 'floor-roof'
+            ? { ...state.roof, roofFloorJoistHeight: clamped }
+            : state.roof;
+
+        const updatedFloorDefs =
+          floorId === 'floor-roof'
+            ? state.floors
+            : state.floors.map((f) => (f.id === floorId ? { ...f, joistHeight: clamped } : f));
+
+        const reclampedFloors = updatedFloorDefs.map((floor) => {
+          const floorH = getFloorHeight(floor, state.dimensions);
+          const joistAbove = getJoistHeightAboveFloor(floor.level, updatedFloorDefs, nextRoof, state.structuralConfig);
+          return {
+            ...floor,
+            walls: floor.walls.map((wall) => ({
+              ...wall,
+              subObjects: wall.subObjects.map((obj) =>
+                clampOuterWallSubObject(obj, wall, floor.level, totalFloors, state.dimensions, nextRoof, floorH, joistAbove)
+              ),
+            })),
+            internalWalls: (floor.internalWalls || []).map((wall) => ({
+              ...wall,
+              subObjects: wall.subObjects.map((obj) =>
+                clampInternalWallSubObject(obj, wall, floor.level, totalFloors, state.dimensions, nextRoof, outerT, floorH, joistAbove)
+              ),
+            })),
+          };
+        });
+
+        return {
+          roof: nextRoof,
+          floors: reclampedFloors,
+        };
+      }),
+
       selectObject: (id, type) => set((state) => ({
         uiState: {
           ...state.uiState,
@@ -642,11 +687,11 @@ export const useProjectStore = create<ProjectStore>()(
       updateSubObject: (wallId, subObjectId, updates) => set((state) => {
         const { isInternal, floorId, cleanWallId } = parseWallTarget(wallId);
         const totalFloors = state.floors.length;
-        const joistHeight = getJoistHeight(state.structuralConfig);
 
         const updatedFloors = state.floors.map((floor) => {
           if (!isInternal && floorId && floor.id !== floorId) return floor;
           const floorH = getFloorHeight(floor, state.dimensions);
+          const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
           return {
             ...floor,
             walls: floor.walls.map((wall) => {
@@ -689,7 +734,6 @@ export const useProjectStore = create<ProjectStore>()(
       addSubObject: (wallId, type) => set((state) => {
         const { isInternal, floorId, cleanWallId } = parseWallTarget(wallId);
         const totalFloors = state.floors.length;
-        const joistHeight = getJoistHeight(state.structuralConfig);
 
         const id = `${type}-${Date.now()}`;
         const baseObj: SubObject = {
@@ -705,6 +749,7 @@ export const useProjectStore = create<ProjectStore>()(
         const updatedFloors = state.floors.map((floor) => {
           if (!isInternal && floorId && floor.id !== floorId) return floor;
           const floorH = getFloorHeight(floor, state.dimensions);
+          const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
           return {
             ...floor,
             walls: floor.walls.map((wall) => {
@@ -978,7 +1023,7 @@ export const useProjectStore = create<ProjectStore>()(
           const pos = ((x - startX) * dx + (z - startZ) * dz) / length;
           const floorBaseY = getFloorBaseElevation(state.floors, foundFloor.level, state.dimensions);
           const floorH = getFloorHeight(foundFloor, state.dimensions);
-          const joistHeight = getJoistHeight(state.structuralConfig);
+          const joistHeight = getJoistHeightAboveFloor(foundFloor.level, state.floors, state.roof, state.structuralConfig);
           const localY = y - floorBaseY;
           const targetElevation = localY - foundObj.height / 2;
 
@@ -1150,12 +1195,12 @@ export const useProjectStore = create<ProjectStore>()(
           return { structuralConfig: nextConfig };
         }
         const totalFloors = state.floors.length;
-        const joistHeight = getJoistHeight(nextConfig);
         const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
         return {
           structuralConfig: nextConfig,
           floors: state.floors.map((floor) => {
             const floorH = getFloorHeight(floor, state.dimensions);
+            const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, nextConfig);
             return {
               ...floor,
               walls: floor.walls.map((wall) => ({

@@ -42,6 +42,7 @@ export interface Floor {
   id: string;
   level: number; // 0 for ground floor, 1, 2, etc.
   height?: number; // optional per-floor height override in meters (defaults to dimensions.heightPerFloor)
+  joistHeight?: number; // optional per-floor joist height override in meters (defaults to structuralConfig.floorJoistHeight)
   walls: Wall[];
   internalWalls?: InternalWall[]; // User-defined internal partition walls
   floorOpening?: {
@@ -66,6 +67,7 @@ export interface RoofConfig {
   atticWidthRatio?: number;      // horizontal half-span ratio of attic room vs halfGableWidth (default 0.5)
   monopitchStudCount?: number;   // number of vertical web studs in monopitch flat roof truss (default 3)
   hasRoofFloor?: boolean; // whether attic/ceiling floor slab & joists are present (default true)
+  roofFloorJoistHeight?: number; // optional joist height override for the attic/roof floor in meters
   thickness: number;   // thickness of roof layers in meters
   constructionWidth: number; // beam width (e.g. 0.1m)
   roofOpening?: {

@@ -3,8 +3,9 @@ import {
   DEFAULT_INSULATION_CONFIG,
   DEFAULT_ROOF_COVERS,
   getFloorHeight,
+  getFloorJoistHeightAtLevel,
   getFloorWallBaseHeight,
-  getJoistHeight,
+  getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
   getWallDisplayTitle,
   getWallLength,
@@ -178,11 +179,12 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let totalIntCladdingPieces = 0;
 
   const hasRoofFloor = isRoofFloorEnabled(state.roof);
-  const joistHeight = getJoistHeight(state.structuralConfig);
+  const groundJoistHeight = getFloorJoistHeightAtLevel(0, state.floors, state.roof, state.structuralConfig);
 
   state.floors.forEach((floor) => {
     const isTopFloor = floor.level === totalFloors - 1;
     const floorHeight = getFloorHeight(floor, state.dimensions);
+    const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
     // External walls
     floor.walls.forEach((wall) => {
       const wallLength = getWallLength(wall);
@@ -428,7 +430,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
         ? groundFloor.floorOpening.width * groundFloor.floorOpening.depth
         : 0;
       const groundFloorNetArea = Math.max(0, width * depth - openingArea);
-      addZone('Ground Floor (between joists)', groundFloorNetArea, joistHeight);
+      addZone('Ground Floor (between joists)', groundFloorNetArea, groundJoistHeight);
     }
 
     if (insConfig.insulatePartitions) {

@@ -6,7 +6,7 @@ import InternalWallRenderer from './renderer/InternalWallRenderer';
 import RoofRenderer from './renderer/RoofRenderer';
 import FramingRenderer from './renderer/FramingRenderer';
 import { getMaterialProps } from './renderer/materialProps';
-import { getJoistHeight, getTotalBuildingWallHeight, isRoofFloorEnabled } from '../utils/wallGeometry';
+import { getFloorJoistHeightAtLevel, getTotalBuildingWallHeight, isRoofFloorEnabled } from '../utils/wallGeometry';
 
 export default function BuildingRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
@@ -20,7 +20,7 @@ export default function BuildingRenderer() {
   const { width, depth } = dimensions;
   const totalFloors = floors.length;
   const topElevation = getTotalBuildingWallHeight(floors, dimensions);
-  const joistHeight = getJoistHeight(structuralConfig);
+  const joistHeight = getFloorJoistHeightAtLevel(totalFloors, floors, roof, structuralConfig);
 
   // In topDown view, we only want to show the active floor (defaulting to floor 0 if none is selected)
   const activeFloorLevel = uiState.viewMode === 'topDown'

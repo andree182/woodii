@@ -147,6 +147,42 @@ export function getJoistHeight(structuralConfig?: Pick<StructuralConfig, 'floorJ
   return h !== undefined && Number.isFinite(h) && h >= 0.06 ? h : DEFAULT_JOIST_HEIGHT;
 }
 
+/**
+ * Returns the configured floor joist height for a given floor slab level:
+ * - `level === floors.length` is the attic/roof ceiling floor (`roof.roofFloorJoistHeight`)
+ * - `0 <= level < floors.length` is that floor's slab/joist layer (`floor.joistHeight`)
+ * Falls back to the global default `getJoistHeight(structuralConfig)`.
+ */
+export function getFloorJoistHeightAtLevel(
+  level: number,
+  floors: Pick<Floor, 'level' | 'joistHeight'>[],
+  roof?: Pick<RoofConfig, 'roofFloorJoistHeight'>,
+  structuralConfig?: Pick<StructuralConfig, 'floorJoistHeight'>
+): number {
+  if (level >= floors.length) {
+    const h = roof?.roofFloorJoistHeight;
+    if (h !== undefined && Number.isFinite(h) && h >= 0.06) return h;
+    return getJoistHeight(structuralConfig);
+  }
+  const f = floors.find((item) => item.level === level);
+  const h = f?.joistHeight;
+  if (h !== undefined && Number.isFinite(h) && h >= 0.06) return h;
+  return getJoistHeight(structuralConfig);
+}
+
+/**
+ * Returns the joist height of the floor/attic slab directly ABOVE `floorLevel`
+ * (which walls on `floorLevel` must stop underneath so joists sit cleanly on top of the top plates).
+ */
+export function getJoistHeightAboveFloor(
+  floorLevel: number,
+  floors: Pick<Floor, 'level' | 'joistHeight'>[],
+  roof?: Pick<RoofConfig, 'roofFloorJoistHeight'>,
+  structuralConfig?: Pick<StructuralConfig, 'floorJoistHeight'>
+): number {
+  return getFloorJoistHeightAtLevel(floorLevel + 1, floors, roof, structuralConfig);
+}
+
 export function getFloorHeight(
   floor: Pick<Floor, 'height'> | undefined,
   dimensions: Pick<Dimensions, 'heightPerFloor'>

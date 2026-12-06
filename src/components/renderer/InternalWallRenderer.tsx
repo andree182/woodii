@@ -12,7 +12,7 @@ import {
   getFloorHeight,
   getFloorWallBaseHeight,
   getInternalWallThickness,
-  getJoistHeight,
+  getJoistHeightAboveFloor,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
@@ -44,7 +44,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const currentFloor = floors.find((f) => f.level === level) ?? floors[level];
   const floorHeight = getFloorHeight(currentFloor, dimensions);
   const floorY = getFloorBaseElevation(floors, level, dimensions);
-  const joistHeight = getJoistHeight(structuralConfig);
+  const joistHeight = getJoistHeightAboveFloor(level, floors, roof, structuralConfig);
 
   const startX = wall.start[0];
   const startZ = wall.start[1];
