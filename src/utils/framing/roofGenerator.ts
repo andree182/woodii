@@ -1,6 +1,6 @@
 import { ProjectState, RoofConfig } from '../../types';
 import { FramingMember } from '../framingEngine';
-import { getTotalBuildingWallHeight, isRoofFloorEnabled } from '../wallGeometry';
+import { getTotalBuildingWallHeight, isRoofFloorEnabled, resolveRoofCovers } from '../wallGeometry';
 
 export const RAFTER_THICKNESS = 0.04;
 export const RAFTER_HEIGHT = 0.14; // 2x6 rafters
@@ -222,6 +222,104 @@ export const SHINGLE_THICKNESS = 0.005;
  * 1) The bottom-most row sits flush with the eave plumb cut (never overhanging past the roof).
  * 2) The top-most row is clipped flush at the ridge/high-end plumb cut (never crossing X=0 to form an 'X').
  */
+export interface RoofEnvelopeMetrics {
+  roofDepth: number;
+  roofLayerHeight: number;
+  halfGableWidth: number;
+  eaveHalfWidth: number;
+  slopeLength: number;
+  fasciaOutOffset: number;
+  /** Outer X extent including fascia (symmetric ±outerEaveX) */
+  outerEaveX: number;
+  /** Top of sheathing at right (low) eave */
+  yTopRight: number;
+  /** Top of sheathing at left (high on flat, symmetric eave on saddle) */
+  yTopLeft: number;
+  /** Bottom of eave fascia / rafter at right eave */
+  yBottomRight: number;
+  /** Bottom of eave fascia / rafter at left eave */
+  yBottomLeft: number;
+  /** Shingle base height above rafter bottom (identical in solid & sheathing) */
+  shingleBaseHeight: number;
+  /** Gutter center X on right eave (symmetric -X on left eave for saddle) */
+  gutterX: number;
+  /** Gutter top rim Y on right eave */
+  gutterRimY: number;
+}
+
+/**
+ * Single source of truth for roof dimensions, fascia bounds, shingle height, and rain gutter
+ * placement so `solid` and `sheathing` views share identical geometry without shifting.
+ */
+export function computeRoofEnvelope(
+  state: Pick<ProjectState, 'dimensions' | 'floors' | 'roof' | 'topCover' | 'roofCovers' | 'structuralConfig'>
+): RoofEnvelopeMetrics {
+  const { width, depth } = state.dimensions;
+  const { overhang: eaveOverhang, inclination, type } = state.roof;
+  const gableOverhang = getGableOverhang(state.roof);
+  const angleRad = (inclination * Math.PI) / 180;
+  const cosA = Math.cos(angleRad);
+  const sinA = Math.sin(angleRad);
+  const tanA = Math.tan(angleRad);
+
+  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const roofCovers = resolveRoofCovers(state.roofCovers);
+  const sheetT = state.topCover.sheetingMaterial !== 'none' ? (state.topCover.sheetingThickness || 0.015) : 0;
+  const roofLayerHeight = RAFTER_HEIGHT + sheetT;
+  const roofDepth = depth + gableOverhang * 2;
+  const halfGableWidth = width / 2 + wallThickness * 0.5;
+  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
+
+  let slopeLength: number;
+  let eaveHalfWidth: number;
+  let yTopLeft: number;
+  let yTopRight: number;
+
+  if (type === 'flat') {
+    slopeLength = (width + wallThickness) / cosA + eaveOverhang * 2;
+    eaveHalfWidth = (slopeLength / 2) * cosA;
+    const posY = topElevation + halfGableWidth * tanA + (slopeLength / 2) * sinA;
+    yTopLeft = posY + roofLayerHeight / cosA;
+    yTopRight = posY - slopeLength * sinA + roofLayerHeight / cosA;
+  } else {
+    eaveHalfWidth = halfGableWidth + eaveOverhang;
+    slopeLength = eaveHalfWidth / cosA;
+    const yTopEave = topElevation - eaveOverhang * tanA + roofLayerHeight / cosA;
+    yTopLeft = yTopEave;
+    yTopRight = yTopEave;
+  }
+
+  const fasciaOutOffset = roofCovers.fasciaMaterial !== 'none' ? roofCovers.fasciaThickness + 0.002 : 0;
+  const outerEaveX = eaveHalfWidth + fasciaOutOffset;
+  const fasciaDrop =
+    roofCovers.fasciaMaterial !== 'none'
+      ? Math.max(roofLayerHeight / cosA, roofCovers.fasciaHeight + 0.001)
+      : roofLayerHeight / cosA;
+  const yBottomRight = yTopRight - fasciaDrop;
+  const yBottomLeft = yTopLeft - fasciaDrop;
+
+  const gutterR = Math.max(0.04, roofCovers.gutterDiameter / 2);
+  const gutterX = outerEaveX + gutterR + 0.014;
+  const gutterRimY = yTopRight - 0.032;
+
+  return {
+    roofDepth,
+    roofLayerHeight,
+    halfGableWidth,
+    eaveHalfWidth,
+    slopeLength,
+    fasciaOutOffset,
+    outerEaveX,
+    yTopRight,
+    yTopLeft,
+    yBottomRight,
+    yBottomLeft,
+    shingleBaseHeight: roofLayerHeight + 0.003,
+    gutterX,
+    gutterRimY,
+  };
+}
+
 export function computeShingleRows(
   slopeLength: number,
   baseHeight: number,
@@ -247,8 +345,8 @@ export function computeShingleRows(
 
   for (let r = 0; r < maxRows; r++) {
     const rowBottom = xMaxEave - r * exposureHeight;
-    // Conservative ridge bound using bottom face height at this row
-    const baseRowY = baseHeight + r * 0.001;
+    // Bounded alternating 0.5mm stagger prevents Z-fighting without drifting away from the roof slope
+    const baseRowY = baseHeight + (r % 2) * 0.0005;
     const xMinRidge = -baseRowY * tanA;
 
     if (rowBottom <= xMinRidge + 0.005) break;

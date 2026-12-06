@@ -12,8 +12,8 @@ import { SideCoverConfig } from '../../types';
 import {
   RAFTER_HEIGHT,
   SHINGLE_THICKNESS,
+  computeRoofEnvelope,
   computeShingleRows,
-  getGableOverhang,
 } from '../../utils/framing/roofGenerator';
 
 export default function RoofRenderer() {
@@ -37,26 +37,27 @@ export default function RoofRenderer() {
   if (uiState.seeThroughMode === 'studsOnly') return null;
 
   const { overhang: eaveOverhang, inclination, type } = roof;
-  const gableOverhang = getGableOverhang(roof);
   const angleRad = (inclination * Math.PI) / 180;
   const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;
-  // Total roof depth along Z matches framing (fly rafters tucked inside gable wind boards) across all view modes
-  const roofDepth = depth + gableOverhang * 2;
-  const sheetT = topCover.sheetingMaterial !== 'none' ? (topCover.sheetingThickness || 0.015) : 0;
-  // Unified physical roof layer height (rafters + sheathing) so solid/seeThrough matches sheathing/studsOnly identically
-  const roofLayerHeight = RAFTER_HEIGHT + sheetT;
-
-  // Slope Geometry details
-  let slopeLength = 0;
-  const halfGableWidth = width / 2 + wallThickness * 0.5;
-  const halfRoofWidth = halfGableWidth + eaveOverhang;
-
-  if (type === 'flat') {
-    slopeLength = (width + wallThickness) / Math.cos(angleRad) + eaveOverhang * 2;
-  } else {
-    slopeLength = halfRoofWidth / Math.cos(angleRad);
-  }
+  const envelope = computeRoofEnvelope({
+    dimensions,
+    floors,
+    roof,
+    topCover,
+    roofCovers,
+    structuralConfig,
+  });
+  const {
+    roofDepth,
+    roofLayerHeight,
+    halfGableWidth,
+    eaveHalfWidth,
+    slopeLength,
+    fasciaOutOffset,
+    shingleBaseHeight,
+  } = envelope;
+  const halfRoofWidth = eaveHalfWidth;
 
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, 'roof', '#a05040');
   const mode = uiState.seeThroughMode;
@@ -142,7 +143,7 @@ export default function RoofRenderer() {
     const shingles: React.ReactNode[] = [];
 
     const color = topCover.material === 'shingles' ? '#3e3e3e' : (topCover.material === 'tiles' ? '#b24a2c' : '#7f8c8d');
-    const baseHeight = mode === 'sheathing' ? roofLayerHeight + 0.003 : roofLayerHeight + 0.0015;
+    const baseHeight = shingleBaseHeight;
 
     const rows = computeShingleRows(
       slopeL,
@@ -305,10 +306,6 @@ export default function RoofRenderer() {
     }
   };
 
-  const fasciaOutOffset = mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none'
-    ? roofCovers.fasciaThickness + 0.002
-    : 0;
-
   // Helper: Renders sloped gable/rake 90°-rotated "T" water-stop flashing with visible overlap joints along both Z ends of a slope
   const renderGableFlashing = (slopeL: number, isFlat = false) => {
     if (roofCovers.flashingMaterial === 'none') return null;
@@ -324,7 +321,7 @@ export default function RoofRenderer() {
     const totalBarH = dropLeg + upstandH;
     const ridgeInset = isFlat ? 0 : 0.002;
     const runLen = Math.max(0.05, slopeL - ridgeInset);
-    const shingleTopH = roofLayerHeight + SHINGLE_THICKNESS + (mode === 'sheathing' ? 0.006 : 0.004);
+    const shingleTopH = shingleBaseHeight + SHINGLE_THICKNESS + 0.003;
     const segments = computeOverlappedSegments(runLen, roofCovers.flashingPieceLength, roofCovers.flashingOverlap);
 
     const sides: (-1 | 1)[] = [-1, 1];
@@ -390,7 +387,7 @@ export default function RoofRenderer() {
     const runLen = roofDepth + 0.012;
     const segments = computeOverlappedSegments(runLen, roofCovers.flashingPieceLength, roofCovers.flashingOverlap);
     const baseOuterX = signX * (eaveHalfWidth + fasciaOutOffset + 0.003);
-    const topEdgeY = yTopEave + (SHINGLE_THICKNESS + (mode === 'sheathing' ? 0.005 : 0.003)) / Math.cos(angleRad);
+    const topEdgeY = yTopEave + (SHINGLE_THICKNESS + 0.005) / Math.cos(angleRad);
     // Rotation of top deck flange so it lies flush along the roof slope inward from the edge
     const deckTiltZ = slopeDownTowardSignX ? -signX * angleRad : signX * angleRad;
 
@@ -709,8 +706,14 @@ export default function RoofRenderer() {
               );
             })()}
             
-            {/* Show detailed shingles on top of Solid mode for extra premium look */}
+            {/* Show detailed shingles, gable wind boards, and flashing on Solid mode to match Sheathing identically */}
             {mode === 'solid' && renderShinglesSlope(roofDepth, slopeLength)}
+            {mode === 'solid' && roofCovers.gableMaterial !== 'none' && (
+              <>
+                {renderGableTrim(slopeLength, roofDepth / 2 - gableThickness / 2 + 0.0015, isFlat)}
+                {renderGableTrim(slopeLength, -roofDepth / 2 + gableThickness / 2 - 0.0015, isFlat)}
+              </>
+            )}
             {mode === 'solid' && renderGableFlashing(slopeLength, isFlat)}
           </group>
         )}
@@ -731,8 +734,8 @@ export default function RoofRenderer() {
       <group onClick={(e) => { e.stopPropagation(); selectObject('roof', 'roof'); }}>
         {renderSlopeAssembly('flat', posX, posY, [0, 0, -angleRad], true)}
 
-        {/* Eaves Fascia Boards (Vertical Cladding) in sheathing mode */}
-        {mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none' && (
+        {/* Eaves Fascia Boards (identical dimensions & position in both solid and sheathing modes) */}
+        {(mode === 'sheathing' || mode === 'solid') && roofCovers.fasciaMaterial !== 'none' && (
           <>
             {/* Low End (Right) Fascia */}
             <mesh
@@ -796,8 +799,8 @@ export default function RoofRenderer() {
         {/* Ridge Cap covering the saddle roof ridge line in sheathing & solid modes */}
         {(mode === 'sheathing' || mode === 'solid') && renderRidgeCap(roofDepth, ridgeApexY)}
 
-        {/* Eaves Fascia Boards (Vertical Cladding) in sheathing mode */}
-        {mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none' && (
+        {/* Eaves Fascia Boards (identical dimensions & position in both solid and sheathing modes) */}
+        {(mode === 'sheathing' || mode === 'solid') && roofCovers.fasciaMaterial !== 'none' && (
           <>
             {/* Right Eave Fascia */}
             <mesh
