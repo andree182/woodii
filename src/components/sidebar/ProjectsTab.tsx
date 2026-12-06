@@ -17,6 +17,9 @@ export default function ProjectsTab() {
         wallLayers: stateObj.wallLayers,
         wallPreset: stateObj.wallPreset,
         structuralConfig: stateObj.structuralConfig,
+        topCover: stateObj.topCover,
+        wallCovers: stateObj.wallCovers,
+        roofCovers: stateObj.roofCovers,
         floors: stateObj.floors
       }, null, 2)
     );
@@ -36,7 +39,7 @@ export default function ProjectsTab() {
       try {
         const parsed = JSON.parse(event.target?.result as string);
         loadProject(parsed);
-      } catch (err) {
+      } catch {
         alert("Failed to parse project JSON file.");
       }
     };

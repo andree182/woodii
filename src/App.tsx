@@ -32,6 +32,13 @@ function App() {
               }
             }
             if (parentWallId) break;
+            for (const wall of floor.internalWalls || []) {
+              if (wall.subObjects.some(obj => obj.id === selectedId)) {
+                parentWallId = wall.id;
+                break;
+              }
+            }
+            if (parentWallId) break;
           }
 
           if (parentWallId) {

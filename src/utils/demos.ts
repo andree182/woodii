@@ -1,7 +1,7 @@
-import { Floor } from '../types';
+import { BuildingType, Floor } from '../types';
 
 export interface DemoProject {
-  buildingType: string;
+  buildingType: BuildingType;
   dimensions: {
     width: number;
     depth: number;
