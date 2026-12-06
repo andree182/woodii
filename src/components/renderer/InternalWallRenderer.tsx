@@ -345,6 +345,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                 >
                   <extrudeGeometry args={solidExtrudeArgs} />
                   <meshStandardMaterial
+                    key={isTransparent ? 'transparent' : 'opaque'}
                     color={layerColor}
                     roughness={0.7}
                     transparent={isTransparent}
@@ -652,6 +653,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               <mesh>
                 <boxGeometry args={[obj.width - 0.08, obj.height - 0.08, 0.02]} />
                 <meshStandardMaterial
+                  key={objMatProps.transparent ? 'transparent' : 'opaque'}
                   color={objMatProps.color}
                   transparent={objMatProps.transparent}
                   opacity={objMatProps.opacity}

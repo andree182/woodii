@@ -400,6 +400,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
                 >
                   <extrudeGeometry args={extrudeArgs} />
                   <meshStandardMaterial
+                    key={isTransparent ? 'transparent' : 'opaque'}
                     color={layerColor}
                     roughness={0.7}
                     transparent={isTransparent}

@@ -259,6 +259,7 @@ export function RoofSlopeAssembly({
           >
             <extrudeGeometry args={slopeExtrudeArgs} />
             <meshStandardMaterial
+              key={matProps.transparent ? 'transparent' : 'opaque'}
               {...matProps}
               color={activeColor}
               opacity={slopeOpacity}
@@ -562,6 +563,7 @@ export function RoofGableFillings({
               >
                 <extrudeGeometry args={extrudeArgs} />
                 <meshStandardMaterial
+                  key={mode === 'seeThrough' ? 'transparent' : 'opaque'}
                   color={isSelected ? '#ff8c00' : layer.color}
                   roughness={0.7}
                   transparent={mode === 'seeThrough'}

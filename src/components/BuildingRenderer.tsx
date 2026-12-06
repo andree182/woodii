@@ -102,7 +102,7 @@ export default function BuildingRenderer() {
                 }}
               >
                 <extrudeGeometry args={ceilingExtrudeArgs} />
-                <meshStandardMaterial {...matProps} roughness={0.8} />
+                <meshStandardMaterial key={matProps.transparent ? 'transparent' : 'opaque'} {...matProps} roughness={0.8} />
               </mesh>
             )}
           </group>
