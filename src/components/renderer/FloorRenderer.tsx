@@ -2,17 +2,20 @@ import { Floor } from '../../types';
 import { useProjectStore } from '../../store';
 import { Shape, Path } from 'three';
 import { getMaterialProps } from './materialProps';
-import { JOIST_HEIGHT } from '../../utils/wallGeometry';
+import { getFloorBaseElevation, getFloorHeight, getJoistHeight } from '../../utils/wallGeometry';
 
 export default function FloorRenderer({ floor }: { floor: Floor }) {
   const dimensions = useProjectStore((state) => state.dimensions);
+  const floors = useProjectStore((state) => state.floors);
   const wallLayers = useProjectStore((state) => state.wallLayers);
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
   const uiState = useProjectStore((state) => state.uiState);
   const foundation = useProjectStore((state) => state.foundation);
 
-  const { width, depth, heightPerFloor } = dimensions;
-  const floorY = floor.level * heightPerFloor;
+  const { width, depth } = dimensions;
+  const floorY = getFloorBaseElevation(floors, floor.level, dimensions);
+  const joistHeight = getJoistHeight(structuralConfig);
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, floor.id, '#555555');
 
   const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
@@ -47,7 +50,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
     <group>
       {uiState.seeThroughMode !== 'studsOnly' && !(floor.level === 0 && foundation.type === 'screws') && (
         <mesh
-          position={[0, floorY - JOIST_HEIGHT, 0]}
+          position={[0, floorY - joistHeight, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           castShadow
           receiveShadow
@@ -56,20 +59,23 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
             selectObject(floor.id, 'floor');
           }}
         >
-          <extrudeGeometry args={[floorShape, { depth: JOIST_HEIGHT, bevelEnabled: false }]} />
+          <extrudeGeometry args={[floorShape, { depth: joistHeight, bevelEnabled: false }]} />
           <meshStandardMaterial {...matProps} roughness={0.8} />
         </mesh>
       )}
 
       {floor.level > 0 && floor.floorOpening && (() => {
         const opening = floor.floorOpening;
+        const prevFloor = floors.find((f) => f.level === floor.level - 1);
+        const prevFloorY = getFloorBaseElevation(floors, floor.level - 1, dimensions);
+        const prevFloorH = getFloorHeight(prevFloor, dimensions);
         const numSteps = 12;
-        const stepHeight = heightPerFloor / numSteps;
+        const stepHeight = prevFloorH / numSteps;
         const stepDepth = opening.depth / numSteps;
         const steps = [];
         
         for (let i = 0; i < numSteps; i++) {
-          const stepY = (floor.level - 1) * heightPerFloor + i * stepHeight + stepHeight / 2;
+          const stepY = prevFloorY + i * stepHeight + stepHeight / 2;
           const stepZ = opening.z - opening.depth / 2 + i * stepDepth + stepDepth / 2;
           const stepX = opening.x;
           

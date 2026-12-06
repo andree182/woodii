@@ -1,15 +1,20 @@
 import {
   Dimensions,
+  Floor,
   InsulationConfig,
   InternalWall,
   RoofConfig,
   RoofCoversConfig,
+  StructuralConfig,
   SubObject,
   Wall,
   WallLayersConfig,
 } from '../types';
 
-export const JOIST_HEIGHT = 0.14;
+export const DEFAULT_FLOOR_HEIGHT = 2.6;
+export const MIN_FLOOR_HEIGHT = 0.3;
+export const DEFAULT_JOIST_HEIGHT = 0.14;
+export const JOIST_HEIGHT = DEFAULT_JOIST_HEIGHT;
 export const HEADER_THICKNESS = 0.14;
 export const DEFAULT_LUMBER_THICKNESS = 0.04;
 
@@ -137,6 +142,39 @@ export function isRoofFloorEnabled(roof: Pick<RoofConfig, 'hasRoofFloor'>): bool
   return roof.hasRoofFloor !== false;
 }
 
+export function getJoistHeight(structuralConfig?: Pick<StructuralConfig, 'floorJoistHeight'>): number {
+  const h = structuralConfig?.floorJoistHeight;
+  return h !== undefined && Number.isFinite(h) && h >= 0.06 ? h : DEFAULT_JOIST_HEIGHT;
+}
+
+export function getFloorHeight(
+  floor: Pick<Floor, 'height'> | undefined,
+  dimensions: Pick<Dimensions, 'heightPerFloor'>
+): number {
+  const h = floor?.height;
+  return h !== undefined && Number.isFinite(h) && h >= MIN_FLOOR_HEIGHT ? h : dimensions.heightPerFloor;
+}
+
+export function getFloorBaseElevation(
+  floors: Pick<Floor, 'level' | 'height'>[],
+  targetLevel: number,
+  dimensions: Pick<Dimensions, 'heightPerFloor'>
+): number {
+  let y = 0;
+  for (let lvl = 0; lvl < targetLevel; lvl++) {
+    const f = floors.find((item) => item.level === lvl);
+    y += getFloorHeight(f, dimensions);
+  }
+  return y;
+}
+
+export function getTotalBuildingWallHeight(
+  floors: Pick<Floor, 'level' | 'height'>[],
+  dimensions: Pick<Dimensions, 'heightPerFloor'>
+): number {
+  return getFloorBaseElevation(floors, floors.length, dimensions);
+}
+
 export function getWallLength(wall: Pick<Wall | InternalWall, 'start' | 'end'>): number {
   const dx = wall.end[0] - wall.start[0];
   const dz = wall.end[1] - wall.start[1];
@@ -172,32 +210,35 @@ export function getWallDisplayTitle(wallId: string): string {
 export function getFloorWallBaseHeight(
   floorLevel: number,
   totalFloors: number,
-  heightPerFloor: number,
-  hasRoofFloor = true
+  floorHeight: number,
+  hasRoofFloor = true,
+  joistHeight = JOIST_HEIGHT
 ): number {
   const isTopFloor = floorLevel === totalFloors - 1;
   if (isTopFloor && !hasRoofFloor) {
-    return heightPerFloor;
+    return floorHeight;
   }
-  return heightPerFloor - JOIST_HEIGHT;
+  return Math.max(DEFAULT_LUMBER_THICKNESS * 2, floorHeight - joistHeight);
 }
 
 /**
- * Local roof underside height (measured from the top floor's base Y = (totalFloors - 1) * heightPerFloor)
+ * Local roof underside height (measured from the top floor's base elevation)
  * at a given world X coordinate.
  */
 export function getRoofUndersideLocalHeight(
   worldX: number,
   dimensions: Dimensions,
   roof: RoofConfig,
-  wallThickness = 0.15
+  wallThickness = 0.15,
+  topFloorHeight?: number
 ): number {
   const angleRad = (roof.inclination * Math.PI) / 180;
   const halfGableW = dimensions.width / 2 + wallThickness / 2;
+  const baseH = topFloorHeight ?? dimensions.heightPerFloor;
   if (roof.type === 'flat') {
-    return dimensions.heightPerFloor + (halfGableW - worldX) * Math.tan(angleRad);
+    return baseH + (halfGableW - worldX) * Math.tan(angleRad);
   }
-  return dimensions.heightPerFloor + (halfGableW - Math.abs(worldX)) * Math.tan(angleRad);
+  return baseH + (halfGableW - Math.abs(worldX)) * Math.tan(angleRad);
 }
 
 export interface WallHeightBounds {
@@ -216,13 +257,16 @@ export function getOuterWallHeightBounds(
   floorLevel: number,
   totalFloors: number,
   dimensions: Dimensions,
-  roof: RoofConfig
+  roof: RoofConfig,
+  floorHeight?: number,
+  joistHeight = JOIST_HEIGHT
 ): WallHeightBounds {
   const isTopFloor = floorLevel === totalFloors - 1;
   const hasRoofFloor = isRoofFloorEnabled(roof);
   const isFlatRoof = roof.type === 'flat';
   const angleRad = (roof.inclination * Math.PI) / 180;
-  const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, dimensions.heightPerFloor, hasRoofFloor);
+  const effectiveFloorHeight = floorHeight ?? dimensions.heightPerFloor;
+  const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, effectiveFloorHeight, hasRoofFloor, joistHeight);
   const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
 
   let wallBaseHeight = baseHeight;
@@ -233,8 +277,8 @@ export function getOuterWallHeightBounds(
   let isGablePeaked = false;
 
   if (isTopFloor && isFlatRoof) {
-    // Surface height reaches up to the sloped flat roof (whether or not an intermediate attic floor exists at heightPerFloor)
-    const roofSeatBase = dimensions.heightPerFloor;
+    // Surface height reaches up to the sloped flat roof (whether or not an intermediate attic floor exists at effectiveFloorHeight)
+    const roofSeatBase = effectiveFloorHeight;
     if (wall.id === 'wall-left') {
       wallBaseHeight = roofSeatBase + dimensions.width * Math.tan(angleRad);
       hLeft = wallBaseHeight;
@@ -255,9 +299,9 @@ export function getOuterWallHeightBounds(
     // Saddle roof with attic floor disabled: gable walls peak in the center up to the rafters
     if (wall.id === 'wall-front' || wall.id === 'wall-back') {
       const halfGableW = dimensions.width / 2 + wall.thickness * 0.5;
-      hLeft = dimensions.heightPerFloor;
-      hRight = dimensions.heightPerFloor;
-      hPeak = dimensions.heightPerFloor + halfGableW * Math.tan(angleRad);
+      hLeft = effectiveFloorHeight;
+      hRight = effectiveFloorHeight;
+      hPeak = effectiveFloorHeight + halfGableW * Math.tan(angleRad);
       isGablePeaked = true;
     }
   }
@@ -281,17 +325,20 @@ export function getOuterWallHeightAt(
   floorLevel: number,
   totalFloors: number,
   dimensions: Dimensions,
-  roof: RoofConfig
+  roof: RoofConfig,
+  floorHeight?: number,
+  joistHeight = JOIST_HEIGHT
 ): number {
   const isTopFloor = floorLevel === totalFloors - 1;
   const hasRoofFloor = isRoofFloorEnabled(roof);
+  const effectiveFloorHeight = floorHeight ?? dimensions.heightPerFloor;
 
   // When an attic/ceiling floor is enabled, room openings in the top floor must stay below the ceiling floor
   if (isTopFloor && hasRoofFloor) {
-    return dimensions.heightPerFloor - JOIST_HEIGHT;
+    return effectiveFloorHeight - joistHeight;
   }
 
-  const bounds = getOuterWallHeightBounds(wall, floorLevel, totalFloors, dimensions, roof);
+  const bounds = getOuterWallHeightBounds(wall, floorLevel, totalFloors, dimensions, roof, effectiveFloorHeight, joistHeight);
   if (bounds.isGablePeaked && bounds.hPeak !== undefined && length > 0) {
     const halfLen = length / 2;
     const distFromCenter = Math.abs(x - halfLen);

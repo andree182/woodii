@@ -122,16 +122,18 @@ export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
 export const generateWallSVGString = (
   wall: AnyWall,
   wallMembers: FramingMember[],
-  heightPerFloor: number,
+  floorHeight: number,
   getCutIdentifier: (nominal: string, length: number) => string,
   floorLevel: number,
   isPrintVariant: boolean,
-  svgId: string
+  svgId: string,
+  floorBaseY?: number
 ) => {
+  const baseElevation = floorBaseY ?? floorLevel * floorHeight;
   const wallLength = getWallLength(wall);
-  let maxTopY = heightPerFloor;
+  let maxTopY = floorHeight;
   wallMembers.forEach((m) => {
-    const localY = m.position[1] - floorLevel * heightPerFloor;
+    const localY = m.position[1] - baseElevation;
     const approxHalfH = m.type === 'stud' ? Math.max(...m.size) / 2 : m.size[1] / 2;
     if (localY + approxHalfH > maxTopY) {
       maxTopY = localY + approxHalfH;
@@ -167,7 +169,7 @@ export const generateWallSVGString = (
   wallMembers.forEach((m) => {
     const details = getWallMemberDetails(m, wall);
     const [, py] = m.position;
-    const localY = py - floorLevel * heightPerFloor;
+    const localY = py - baseElevation;
 
     let x = 0;
     let y = 0;

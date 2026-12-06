@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useProjectStore } from '../../store';
 import { generateFraming, FramingMember } from '../../utils/framingEngine';
-import { getWallDisplayTitle, getWallLength } from '../../utils/wallGeometry';
+import { getFloorBaseElevation, getFloorHeight, getWallDisplayTitle, getWallLength } from '../../utils/wallGeometry';
 import {
   AnyWall,
   countProjectOpenings,
@@ -24,6 +24,7 @@ interface WallAccordionCardProps {
   wallTitle: string;
   wallMembers: FramingMember[];
   heightPerFloor: number;
+  floorBaseY?: number;
   isSelected: boolean;
   isExpanded: boolean;
   marginTop?: string;
@@ -36,6 +37,7 @@ function WallAccordionCard({
   wallTitle,
   wallMembers,
   heightPerFloor,
+  floorBaseY,
   isSelected,
   isExpanded,
   marginTop,
@@ -95,6 +97,7 @@ function WallAccordionCard({
               wall={wall}
               wallMembers={wallMembers}
               heightPerFloor={heightPerFloor}
+              floorBaseY={floorBaseY}
               getCutIdentifier={getCutIdentifier}
             />
           )}
@@ -421,6 +424,8 @@ export default function BOMTab() {
                         const wallMembers = framing.filter((m) => m.floorId === floor.id && m.wallId === wall.id);
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
+                        const floorH = getFloorHeight(floor, dimensions);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions);
 
                         return (
                           <WallAccordionCard
@@ -429,7 +434,8 @@ export default function BOMTab() {
                             wallKey={wallKey}
                             wallTitle={getWallDisplayTitle(wall.id)}
                             wallMembers={wallMembers}
-                            heightPerFloor={dimensions.heightPerFloor}
+                            heightPerFloor={floorH}
+                            floorBaseY={floorBaseY}
                             isSelected={isWallSelected}
                             isExpanded={isExpanded}
                             onToggle={() => toggleSelectableSection(wallKey, wallKey, 'wall', isWallSelected)}
@@ -444,6 +450,8 @@ export default function BOMTab() {
                         const wallMembers = framing.filter((m) => m.floorId === floor.id && m.wallId === wall.id);
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
+                        const floorH = getFloorHeight(floor, dimensions);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions);
 
                         return (
                           <WallAccordionCard
@@ -452,7 +460,8 @@ export default function BOMTab() {
                             wallKey={wallKey}
                             wallTitle={`Partition Wall ${idx + 1}`}
                             wallMembers={wallMembers}
-                            heightPerFloor={dimensions.heightPerFloor}
+                            heightPerFloor={floorH}
+                            floorBaseY={floorBaseY}
                             isSelected={isWallSelected}
                             isExpanded={isExpanded}
                             marginTop="6px"

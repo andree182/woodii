@@ -6,19 +6,21 @@ import InternalWallRenderer from './renderer/InternalWallRenderer';
 import RoofRenderer from './renderer/RoofRenderer';
 import FramingRenderer from './renderer/FramingRenderer';
 import { getMaterialProps } from './renderer/materialProps';
-import { JOIST_HEIGHT, isRoofFloorEnabled } from '../utils/wallGeometry';
+import { getJoistHeight, getTotalBuildingWallHeight, isRoofFloorEnabled } from '../utils/wallGeometry';
 
 export default function BuildingRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
   const roof = useProjectStore((state) => state.roof);
   const wallLayers = useProjectStore((state) => state.wallLayers);
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const uiState = useProjectStore((state) => state.uiState);
   const selectObject = useProjectStore((state) => state.selectObject);
 
-  const { width, depth, heightPerFloor } = dimensions;
+  const { width, depth } = dimensions;
   const totalFloors = floors.length;
-  const topElevation = totalFloors * heightPerFloor;
+  const topElevation = getTotalBuildingWallHeight(floors, dimensions);
+  const joistHeight = getJoistHeight(structuralConfig);
 
   // In topDown view, we only want to show the active floor (defaulting to floor 0 if none is selected)
   const activeFloorLevel = uiState.viewMode === 'topDown'
@@ -78,7 +80,7 @@ export default function BuildingRenderer() {
           <group key="floor-roof-group">
             {uiState.seeThroughMode !== 'studsOnly' && (
               <mesh
-                position={[0, topElevation - JOIST_HEIGHT, 0]}
+                position={[0, topElevation - joistHeight, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 castShadow
                 receiveShadow
@@ -87,7 +89,7 @@ export default function BuildingRenderer() {
                   selectObject('floor-roof', 'floor');
                 }}
               >
-                <extrudeGeometry args={[ceilingShape, { depth: JOIST_HEIGHT, bevelEnabled: false }]} />
+                <extrudeGeometry args={[ceilingShape, { depth: joistHeight, bevelEnabled: false }]} />
                 <meshStandardMaterial {...matProps} roughness={0.8} />
               </mesh>
             )}

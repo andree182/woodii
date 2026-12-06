@@ -2,8 +2,9 @@ import { InsulationConfig, ProjectState } from '../types';
 import {
   DEFAULT_INSULATION_CONFIG,
   DEFAULT_ROOF_COVERS,
-  JOIST_HEIGHT,
+  getFloorHeight,
   getFloorWallBaseHeight,
+  getJoistHeight,
   getOuterWallHeightBounds,
   getWallDisplayTitle,
   getWallLength,
@@ -91,7 +92,7 @@ export interface CoversBOM {
 }
 
 export function calculateCoversBOM(state: ProjectState): CoversBOM {
-  const { width, depth, heightPerFloor } = state.dimensions;
+  const { width, depth } = state.dimensions;
   const totalFloors = state.floors.length;
   const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
   const angleRad = (state.roof.inclination * Math.PI) / 180;
@@ -177,9 +178,11 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let totalIntCladdingPieces = 0;
 
   const hasRoofFloor = isRoofFloorEnabled(state.roof);
+  const joistHeight = getJoistHeight(state.structuralConfig);
 
   state.floors.forEach((floor) => {
     const isTopFloor = floor.level === totalFloors - 1;
+    const floorHeight = getFloorHeight(floor, state.dimensions);
     // External walls
     floor.walls.forEach((wall) => {
       const wallLength = getWallLength(wall);
@@ -188,14 +191,16 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
         floor.level,
         totalFloors,
         state.dimensions,
-        state.roof
+        state.roof,
+        floorHeight,
+        joistHeight
       );
       let wallHeight = (bounds.hLeft + bounds.hRight) / 2;
       if (bounds.isGablePeaked && bounds.hPeak !== undefined) {
         wallHeight = (bounds.hLeft + bounds.hPeak) / 2;
-      } else if (!bounds.isSloped && (!isTopFloor || hasRoofFloor) && wallHeight < heightPerFloor) {
-        // Exterior wall area includes the rim joist band up to heightPerFloor
-        wallHeight = Math.min(heightPerFloor, wallHeight + JOIST_HEIGHT);
+      } else if (!bounds.isSloped && (!isTopFloor || hasRoofFloor) && wallHeight < floorHeight) {
+        // Exterior wall area includes the rim joist band up to floorHeight
+        wallHeight = Math.min(floorHeight, wallHeight + joistHeight);
       }
       const grossArea = wallLength * wallHeight;
 
@@ -279,7 +284,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     // Partition walls
     (floor.internalWalls || []).forEach((wall, idx) => {
       const wallLength = getWallLength(wall);
-      const wallHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor, hasRoofFloor);
+      const wallHeight = getFloorWallBaseHeight(floor.level, totalFloors, floorHeight, hasRoofFloor, joistHeight);
       const grossArea = wallLength * wallHeight;
 
       let openingsArea = 0;
@@ -423,7 +428,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
         ? groundFloor.floorOpening.width * groundFloor.floorOpening.depth
         : 0;
       const groundFloorNetArea = Math.max(0, width * depth - openingArea);
-      addZone('Ground Floor (between joists)', groundFloorNetArea, JOIST_HEIGHT);
+      addZone('Ground Floor (between joists)', groundFloorNetArea, joistHeight);
     }
 
     if (insConfig.insulatePartitions) {

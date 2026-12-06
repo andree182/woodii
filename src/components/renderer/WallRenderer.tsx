@@ -4,10 +4,12 @@ import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
-  JOIST_HEIGHT,
   RoofHalfPlane,
   clampSubObjectVertical,
   clipRectToRoofPlanes,
+  getFloorBaseElevation,
+  getFloorHeight,
+  getJoistHeight,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
   isRoofFloorEnabled,
@@ -33,14 +35,18 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const wallPreset = useProjectStore((state) => state.wallPreset);
   const wallCovers = useProjectStore((state) => state.wallCovers);
-  const showDimensionsOnDrag = useProjectStore((state) => state.structuralConfig?.showDimensionsOnDrag !== false);
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
+  const showDimensionsOnDrag = structuralConfig?.showDimensionsOnDrag !== false;
   const selectObject = useProjectStore((state) => state.selectObject);
   const startDragging = useProjectStore((state) => state.startDragging);
   const stopDragging = useProjectStore((state) => state.stopDragging);
   const updateDragPosition = useProjectStore((state) => state.updateDragPosition);
 
-  const { heightPerFloor } = dimensions;
   const totalFloors = floors.length;
+  const currentFloor = floors.find((f) => f.id === floorId) ?? floors[level];
+  const floorHeight = getFloorHeight(currentFloor, dimensions);
+  const floorY = getFloorBaseElevation(floors, level, dimensions);
+  const joistHeight = getJoistHeight(structuralConfig);
 
   const startX = wall.start[0];
   const startZ = wall.start[1];
@@ -56,7 +62,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const wallId = `${floorId}-${wall.id}`;
   const isTopFloor = level === totalFloors - 1;
   const hasRoofFloor = isRoofFloorEnabled(roof);
-  const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof);
+  const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof, floorHeight, joistHeight);
   const customHeight = bounds.wallBaseHeight;
   const maxSurfaceHeight = Math.max(
     bounds.wallBaseHeight,
@@ -67,11 +73,11 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
 
   const getSurfaceHeightAt = (x: number, isOuterCladding = false): number => {
     if (!isTopFloor) {
-      return (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0);
+      return (floorHeight - joistHeight) + (isOuterCladding ? joistHeight : 0);
     }
     if (hasRoofFloor) {
       if (roof.type === 'saddle' || wall.id === 'wall-right') {
-        return (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0);
+        return (floorHeight - joistHeight) + (isOuterCladding ? joistHeight : 0);
       }
       if (bounds.isSloped && length > 0) {
         return bounds.hLeft + (x / length) * (bounds.hRight - bounds.hLeft);
@@ -90,7 +96,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   };
 
   const getLocalWallHeightAt = (x: number) =>
-    getOuterWallHeightAt(wall, x, length, level, totalFloors, dimensions, roof);
+    getOuterWallHeightAt(wall, x, length, level, totalFloors, dimensions, roof, floorHeight, joistHeight);
 
   const createWallShape = (xStartOffset: number, xEndOffset: number, isOuterCladding = false) => {
     const shape = new Shape();
@@ -134,11 +140,11 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
 
   const getSurfaceRoofPlanes = (isOuterCladding = false): RoofHalfPlane[] => {
     if (!isTopFloor) {
-      return [{ slope: 0, intercept: (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0) }];
+      return [{ slope: 0, intercept: (floorHeight - joistHeight) + (isOuterCladding ? joistHeight : 0) }];
     }
     if (hasRoofFloor) {
       if (roof.type === 'saddle' || wall.id === 'wall-right') {
-        return [{ slope: 0, intercept: (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0) }];
+        return [{ slope: 0, intercept: (floorHeight - joistHeight) + (isOuterCladding ? joistHeight : 0) }];
       }
       if (bounds.isSloped && length > 0) {
         return [{ slope: (bounds.hRight - bounds.hLeft) / length, intercept: bounds.hLeft }];
@@ -209,7 +215,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const wallCenterZ = (startZ + endZ) / 2;
 
   return (
-    <group position={[startX, level * heightPerFloor, startZ]} rotation={[0, rotationY, 0]}>
+    <group position={[startX, floorY, startZ]} rotation={[0, rotationY, 0]}>
       {uiState.seeThroughMode !== 'studsOnly' && (() => {
         const { outer, middle, inner } = wallLayers;
         const T = outer + middle + inner;
@@ -255,7 +261,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
           const gap = isPanel ? 0.003 : (config.gap || 0.01);
 
           const isOuterCladding = layer.suffix === 'outer';
-          const extraCladding = isOuterCladding && (!isTopFloor || hasRoofFloor) ? JOIST_HEIGHT : 0;
+          const extraCladding = isOuterCladding && (!isTopFloor || hasRoofFloor) ? joistHeight : 0;
           const maxH = maxSurfaceHeight + extraCladding;
           const numRows = Math.ceil(maxH / (sheetH + gap));
 
@@ -378,7 +384,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
           onPointerMove={(e) => {
             if (uiState.isDragging && uiState.draggedId === wallId) {
               e.stopPropagation();
-              const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor + customHeight / 2));
+              const floorPlane = new Plane(new Vector3(0, 1, 0), -(floorY + customHeight / 2));
               const intersection = new Vector3();
               if (e.ray.intersectPlane(floorPlane, intersection)) {
                 updateDragPosition([intersection.x, intersection.y, intersection.z]);

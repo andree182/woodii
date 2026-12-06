@@ -6,10 +6,11 @@ interface WallDrawingProps {
   wall: AnyWall;
   wallMembers: FramingMember[];
   heightPerFloor: number;
+  floorBaseY?: number;
   getCutIdentifier: (nominal: string, length: number) => string;
 }
 
-export default function WallDrawing({ wall, wallMembers, heightPerFloor, getCutIdentifier }: WallDrawingProps) {
+export default function WallDrawing({ wall, wallMembers, heightPerFloor, floorBaseY, getCutIdentifier }: WallDrawingProps) {
   const [isMaximized, setIsMaximized] = useState(false);
 
   const dx = wall.end[0] - wall.start[0];
@@ -99,7 +100,7 @@ export default function WallDrawing({ wall, wallMembers, heightPerFloor, getCutI
 
   const renderSvgContent = (isMaximizedVersion: boolean) => {
     const svgIdToUse = isMaximizedVersion ? maxSvgId : svgId;
-    const svgStr = generateWallSVGString(wall, wallMembers, heightPerFloor, getCutIdentifier, floorLevel, false, svgIdToUse);
+    const svgStr = generateWallSVGString(wall, wallMembers, heightPerFloor, getCutIdentifier, floorLevel, false, svgIdToUse, floorBaseY);
     return (
       <div 
         id={isMaximizedVersion ? `max-container-${wall.id}` : `sidebar-container-${wall.id}`}

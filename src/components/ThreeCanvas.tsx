@@ -5,20 +5,20 @@ import { useProjectStore } from '../store';
 import BuildingRenderer from './BuildingRenderer';
 import { Vector3 } from 'three';
 import { updateControlsTarget } from './renderer/interactionUtils';
+import { getFloorBaseElevation } from '../utils/wallGeometry';
 
 const ORTHO_POS: [number, number, number] = [0, 15, 0.001];
 const PERSPECT_POS: [number, number, number] = [6, 6, 8];
 
 // walking controller handles keyboard movement inside house footprints
-function WalkingController({ heightPerFloor, currentFloor, buildingWidth, buildingDepth }: { heightPerFloor: number, currentFloor: number, buildingWidth: number, buildingDepth: number }) {
+function WalkingController({ floorY, buildingWidth, buildingDepth }: { floorY: number, buildingWidth: number, buildingDepth: number }) {
   const { camera } = useThree();
   const keys = useRef<{ [key: string]: boolean }>({});
   
   useEffect(() => {
-    const floorY = Math.max(0, currentFloor) * heightPerFloor;
     camera.position.set(0, floorY + 1.6, 2.5); // look from entrance
     camera.lookAt(0, floorY + 1.6, 0);
-  }, [currentFloor, heightPerFloor, camera]);
+  }, [floorY, camera]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -76,7 +76,6 @@ function WalkingController({ heightPerFloor, currentFloor, buildingWidth, buildi
     camera.position.x = Math.max(-maxX, Math.min(maxX, camera.position.x));
     camera.position.z = Math.max(-maxZ, Math.min(maxZ, camera.position.z));
 
-    const floorY = Math.max(0, currentFloor) * heightPerFloor;
     camera.position.y = floorY + 1.6;
   });
 
@@ -84,13 +83,13 @@ function WalkingController({ heightPerFloor, currentFloor, buildingWidth, buildi
 }
 
 // camera updater resets views and focus targets when view mode changes
-function CameraUpdater({ viewMode, currentFloor, heightPerFloor }: { viewMode: string; currentFloor: number; heightPerFloor: number }) {
+function CameraUpdater({ viewMode, floorY }: { viewMode: string; floorY: number }) {
   const { camera, controls } = useThree();
   const lastViewMode = useRef<string | null>(null);
 
   useEffect(() => {
     if (viewMode === 'topDown') {
-      const targetY = Math.max(0, currentFloor) * heightPerFloor;
+      const targetY = floorY;
       camera.position.set(0, targetY + 12, 0.001); // 0.001 to prevent lookAt gimbal skew
       camera.lookAt(0, targetY, 0);
       updateControlsTarget(controls, 0, targetY, 0);
@@ -100,7 +99,7 @@ function CameraUpdater({ viewMode, currentFloor, heightPerFloor }: { viewMode: s
       updateControlsTarget(controls, 0, 1.2, 0);
     }
     lastViewMode.current = viewMode;
-  }, [viewMode, currentFloor, heightPerFloor, camera, controls]);
+  }, [viewMode, floorY, camera, controls]);
 
   return null;
 }
@@ -111,8 +110,10 @@ export default function ThreeCanvas() {
   const viewMode = useProjectStore((state) => state.uiState.viewMode || '3D');
   const currentFloor = useProjectStore((state) => state.uiState.currentFloorView);
   const dimensions = useProjectStore((state) => state.dimensions);
+  const floors = useProjectStore((state) => state.floors);
 
-  const { width, depth, heightPerFloor } = dimensions;
+  const { width, depth } = dimensions;
+  const activeFloorY = getFloorBaseElevation(floors, Math.max(0, currentFloor), dimensions);
 
   // Release pointer lock when switching away from walking mode
   useEffect(() => {
@@ -165,7 +166,7 @@ export default function ThreeCanvas() {
           />
         )}
 
-        <CameraUpdater viewMode={viewMode} currentFloor={currentFloor} heightPerFloor={heightPerFloor} />
+        <CameraUpdater viewMode={viewMode} floorY={activeFloorY} />
 
         {viewMode === '3D' && (
           <OrbitControls makeDefault enabled={!isDragging} maxPolarAngle={Math.PI / 2 - 0.05} minDistance={2} maxDistance={30} />
@@ -176,7 +177,7 @@ export default function ThreeCanvas() {
         {viewMode === 'walking' && (
           <>
             <PointerLockControls makeDefault />
-            <WalkingController heightPerFloor={heightPerFloor} currentFloor={currentFloor} buildingWidth={width} buildingDepth={depth} />
+            <WalkingController floorY={activeFloorY} buildingWidth={width} buildingDepth={depth} />
           </>
         )}
         

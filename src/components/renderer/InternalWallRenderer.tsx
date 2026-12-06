@@ -8,8 +8,11 @@ import {
   RoofHalfPlane,
   clampSubObjectVertical,
   clipRectToRoofPlanes,
+  getFloorBaseElevation,
+  getFloorHeight,
   getFloorWallBaseHeight,
   getInternalWallThickness,
+  getJoistHeight,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
@@ -30,14 +33,18 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const roof = useProjectStore((state) => state.roof);
   const uiState = useProjectStore((state) => state.uiState);
   const wallCovers = useProjectStore((state) => state.wallCovers);
-  const showDimensionsOnDrag = useProjectStore((state) => state.structuralConfig?.showDimensionsOnDrag !== false);
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
+  const showDimensionsOnDrag = structuralConfig?.showDimensionsOnDrag !== false;
   const selectObject = useProjectStore((state) => state.selectObject);
   const startDragging = useProjectStore((state) => state.startDragging);
   const stopDragging = useProjectStore((state) => state.stopDragging);
   const updateDragPosition = useProjectStore((state) => state.updateDragPosition);
 
-  const { heightPerFloor } = dimensions;
   const totalFloors = floors.length;
+  const currentFloor = floors.find((f) => f.level === level) ?? floors[level];
+  const floorHeight = getFloorHeight(currentFloor, dimensions);
+  const floorY = getFloorBaseElevation(floors, level, dimensions);
+  const joistHeight = getJoistHeight(structuralConfig);
 
   const startX = wall.start[0];
   const startZ = wall.start[1];
@@ -56,13 +63,13 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const hasRoofFloor = isRoofFloorEnabled(roof);
   const isTopFloor = level === totalFloors - 1;
   const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
-  const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, heightPerFloor, hasRoofFloor);
+  const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, floorHeight, hasRoofFloor, joistHeight);
   const outerWallThickness = floors[level]?.walls[0]?.thickness ?? 0.15;
   const ux = dx / length;
 
   const getWallHeightAt = (lx: number): number => {
     if (isTopFloor && !hasRoofFloor) {
-      return getRoofUndersideLocalHeight(startX + lx * ux, dimensions, roof, outerWallThickness);
+      return getRoofUndersideLocalHeight(startX + lx * ux, dimensions, roof, outerWallThickness, floorHeight);
     }
     return wallBaseHeight;
   };
@@ -128,11 +135,11 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
     const tanA = Math.tan((roof.inclination * Math.PI) / 180);
     const halfGableW = dimensions.width / 2 + outerWallThickness / 2;
     if (roof.type === 'flat') {
-      return [{ slope: -ux * tanA, intercept: heightPerFloor + (halfGableW - startX) * tanA }];
+      return [{ slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA }];
     }
     return [
-      { slope: -ux * tanA, intercept: heightPerFloor + (halfGableW - startX) * tanA },
-      { slope: ux * tanA, intercept: heightPerFloor + (halfGableW + startX) * tanA },
+      { slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA },
+      { slope: ux * tanA, intercept: floorHeight + (halfGableW + startX) * tanA },
     ];
   };
 
@@ -182,7 +189,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   };
 
   return (
-    <group position={[startX, level * heightPerFloor, startZ]} rotation={[0, rotationY, 0]}>
+    <group position={[startX, floorY, startZ]} rotation={[0, rotationY, 0]}>
       {uiState.seeThroughMode !== 'studsOnly' && (() => {
         const mode = uiState.seeThroughMode;
         const { width: timberWidth } = wall.timberSize;
@@ -319,7 +326,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
           e.stopPropagation();
           selectObject(wallId, 'wall');
           
-          const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+          const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
           const intersection = new Vector3();
           if (e.ray.intersectPlane(floorPlane, intersection)) {
             const offset: [number, number] = [
@@ -340,7 +347,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
         onPointerMove={(e) => {
           if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWall') {
             e.stopPropagation();
-            const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+            const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
             const intersection = new Vector3();
             if (e.ray.intersectPlane(floorPlane, intersection)) {
               updateDragPosition([intersection.x, intersection.y, intersection.z]);
@@ -379,7 +386,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
             onPointerMove={(e) => {
               if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallStart') {
                 e.stopPropagation();
-                const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+                const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
                 const intersection = new Vector3();
                 if (e.ray.intersectPlane(floorPlane, intersection)) {
                   updateDragPosition([intersection.x, intersection.y, intersection.z]);
@@ -416,7 +423,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
             onPointerMove={(e) => {
               if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallEnd') {
                 e.stopPropagation();
-                const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+                const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
                 const intersection = new Vector3();
                 if (e.ray.intersectPlane(floorPlane, intersection)) {
                   updateDragPosition([intersection.x, intersection.y, intersection.z]);
@@ -445,7 +452,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               position={[0, 0.3, 0]}
               onPointerDown={(e) => {
                 e.stopPropagation();
-                const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+                const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
                 const intersection = new Vector3();
                 if (e.ray.intersectPlane(floorPlane, intersection)) {
                   const cx = (wall.start[0] + wall.end[0]) / 2;
@@ -466,7 +473,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               onPointerMove={(e) => {
                 if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallRotate') {
                   e.stopPropagation();
-                  const floorPlane = new Plane(new Vector3(0, 1, 0), -(level * heightPerFloor));
+                  const floorPlane = new Plane(new Vector3(0, 1, 0), -floorY);
                   const intersection = new Vector3();
                   if (e.ray.intersectPlane(floorPlane, intersection)) {
                     updateDragPosition([intersection.x, intersection.y, intersection.z]);

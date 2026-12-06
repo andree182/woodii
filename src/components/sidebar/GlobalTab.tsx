@@ -1,6 +1,11 @@
 import { useProjectStore } from '../../store';
 import { InsulationConfig, ProjectState, SideCoverConfig } from '../../types';
-import { DEFAULT_INSULATION_CONFIG, isRoofFloorEnabled } from '../../utils/wallGeometry';
+import {
+  DEFAULT_INSULATION_CONFIG,
+  getFloorHeight,
+  getJoistHeight,
+  isRoofFloorEnabled,
+} from '../../utils/wallGeometry';
 
 export default function GlobalTab() {
   const {
@@ -24,6 +29,7 @@ export default function GlobalTab() {
     setInsulationConfig,
     addFloor,
     removeLastFloor,
+    setFloorHeight,
     resetProject,
   } = useProjectStore();
 
@@ -86,14 +92,19 @@ export default function GlobalTab() {
             />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Wall H (m)</label>
+            <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Default Floor H (m)</label>
             <input
               type="number"
               step="0.1"
-              min="1.5"
+              min="0.3"
               max="5"
               value={dimensions.heightPerFloor}
-              onChange={(e) => handleDimensionChange('heightPerFloor', parseFloat(e.target.value))}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value);
+                if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                  handleDimensionChange('heightPerFloor', v);
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '8px',
@@ -559,6 +570,35 @@ export default function GlobalTab() {
               Attic / Ceiling Floor (uncheck so studs extend to roof)
             </label>
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '4px', borderTop: '1px solid #2a2a2a' }}>
+            <label htmlFor="floor-joist-height-input" style={{ fontSize: '11px', color: '#ccc' }}>
+              Floor Joist Height (m)
+            </label>
+            <input
+              id="floor-joist-height-input"
+              type="number"
+              step="0.01"
+              min="0.08"
+              max="0.35"
+              value={getJoistHeight(structuralConfig)}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value);
+                if (Number.isFinite(v) && v >= 0.08 && v <= 0.35) {
+                  setStructuralConfig({ floorJoistHeight: v });
+                }
+              }}
+              style={{
+                width: '80px',
+                padding: '5px 6px',
+                backgroundColor: '#1a1a1a',
+                border: '1px solid #444',
+                borderRadius: '6px',
+                color: '#fff',
+                fontSize: '11px',
+                textAlign: 'right',
+              }}
+            />
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
               type="checkbox"
@@ -577,6 +617,56 @@ export default function GlobalTab() {
       {/* Floors */}
       <section>
         <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', textTransform: 'uppercase', color: '#ff8c00', letterSpacing: '0.05em' }}>Floors ({floors.length})</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
+          {floors.map((floor) => {
+            const effectiveH = getFloorHeight(floor, dimensions);
+            return (
+              <div
+                key={floor.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  padding: '6px 8px',
+                  backgroundColor: '#1a1a1a',
+                  border: '1px solid #333',
+                  borderRadius: '6px',
+                }}
+              >
+                <span style={{ fontSize: '11px', color: '#ccc' }}>
+                  {floor.level === 0 ? 'Ground Floor' : `Floor ${floor.level + 1}`}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontSize: '10px', color: '#888' }}>H (m):</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.3"
+                    max="5.0"
+                    value={effectiveH}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                        setFloorHeight(floor.id, v);
+                      }
+                    }}
+                    style={{
+                      width: '68px',
+                      padding: '4px 6px',
+                      backgroundColor: '#121212',
+                      border: '1px solid #444',
+                      borderRadius: '4px',
+                      color: '#fff',
+                      fontSize: '11px',
+                      textAlign: 'right',
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             onClick={addFloor}
