@@ -428,32 +428,49 @@ export function generateRoof(state: ProjectState): FramingMember[] {
         }
 
         // One miter-cut diagonal between each two consecutive studs: opposite slope to roof (bottom of left stud -> top of right stud)
-        // Rafter underside plane: y <= topElevation + (halfGableWidth - x) * tanA  =>  tanA * x + y <= topElevation + halfGableWidth * tanA
-        const flatRafterBotPlane: ClipHalfPlane = {
+        // Lower edge starts at (leftFaceX, studBaseY) and upper edge finishes at (rightFaceX, rightTopMax) so each end is ONE clean straight cut!
+        const flatRafterTopPlane: ClipHalfPlane = {
           a: tanA,
           b: 1,
-          c: topElevation + halfGableWidth * tanA,
+          c: topElevation + halfGableWidth * tanA + rafterHeight / cosA - 0.01,
         };
         for (let k = 0; k < studs.length - 1; k++) {
           const leftS = studs[k];
           const rightS = studs[k + 1];
           const leftFaceX = leftS.x + webW / 2;
           const rightFaceX = rightS.x - webW / 2;
-          const rightCornerY = yRafterBotAt(rightFaceX);
+          const spanX = rightFaceX - leftFaceX;
+          if (spanX < 0.08) continue;
+
+          // Reach deep into the rafter side face (up to 1cm below roof top plane)
+          const rightTopMax = Math.min(
+            yRafterTopAt(rightFaceX) - 0.01,
+            yRafterBotAt(rightFaceX) + (rafterHeight * 0.9) / cosA
+          );
+          // Solve centerline endpoints so lower edge starts at (leftFaceX, studBaseY) and upper edge ends at (rightFaceX, rightTopMax)
+          let halfVert = webW / 2;
+          for (let iter = 0; iter < 5; iter++) {
+            const dyC = Math.max(0.02, (rightTopMax - halfVert) - (studBaseY + halfVert));
+            const cosB = spanX / Math.hypot(spanX, dyC);
+            halfVert = (webW / 2) / Math.max(0.25, cosB);
+          }
+          const ayCenter = studBaseY + halfVert;
+          const byCenter = Math.max(ayCenter + 0.02, rightTopMax - halfVert);
+
           const diag = buildMiteredDiagonal(
             `roof-monopitch-diag-${idx}-${k}`,
             leftFaceX,
-            studBaseY,
+            ayCenter,
             rightFaceX,
-            rightCornerY,
+            byCenter,
             webZ,
             webW,
             rafterThickness,
             [
-              { a: 0, b: -1, c: -studBaseY },     // y >= studBaseY (flush on floor/chord)
-              { a: -1, b: 0, c: -leftFaceX },     // x >= leftFaceX (plumb cut against left stud)
-              { a: 1, b: 0, c: rightFaceX },      // x <= rightFaceX (plumb cut against right stud)
-              flatRafterBotPlane,                 // y <= rafter underside (flush along rafter)
+              { a: 0, b: -1, c: -studBaseY },     // y >= studBaseY (safety bound; lower edge meets at left corner)
+              { a: -1, b: 0, c: -leftFaceX },     // x >= leftFaceX (single straight miter cut on left stud)
+              { a: 1, b: 0, c: rightFaceX },      // x <= rightFaceX (single straight miter cut on right stud)
+              flatRafterTopPlane,                 // y <= rafter top - 1cm (deep rafter overlap, never protrudes)
             ]
           );
           if (diag) members.push(diag);
@@ -618,24 +635,35 @@ export function generateRoof(state: ProjectState): FramingMember[] {
               size: [ATTIC_WEB_WIDTH, studH, rafterThickness],
             });
 
-            // Sturdy attic: miter-cut diagonal brace filling the stud/floor corner and meeting the outer rafter flush
+            // Sturdy attic: single-cut mitered diagonal brace starting flush on the vertical stud (1 cut only!)
+            // and lapping deep into the outer rafter (up to 1cm below roof sheathing without protruding)
             if (saddleStyle === 'sturdy_attic') {
               const studOuterX = side.sign * (atticStudX + ATTIC_WEB_WIDTH / 2);
               const xMid = (atticStudX + halfGableWidth) / 2;
               const bx = side.sign * xMid;
-              const by = ySaddleRafterBotAt(xMid);
-              // Sloped rafter top plane (minus 1cm safety inset so side-lapped brace stays strictly inside roof):
-              // For right side (sign=+1): tanA * x + y <= topElevation + halfGableWidth * tanA + rafterV - 0.01
-              // For left side  (sign=-1): -tanA * x + y <= topElevation + halfGableWidth * tanA + rafterV - 0.01
+              const targetTopY = ySaddleRafterTopAt(xMid) - 0.01;
+              const spanX = Math.abs(bx - studOuterX);
+
+              // Shift start centerline UP by halfW / cos(β) so the lower edge starts right at (studOuterX, studBaseY)
+              // -> entire bottom end is ONE clean straight miter cut against the vertical stud (no second floor cut!)
+              let halfVert = ATTIC_WEB_WIDTH / 2;
+              for (let iter = 0; iter < 5; iter++) {
+                const dyC = Math.max(0.02, targetTopY - (studBaseY + halfVert));
+                const cosB = spanX / Math.hypot(spanX, dyC);
+                halfVert = (ATTIC_WEB_WIDTH / 2) / Math.max(0.25, cosB);
+              }
+              const ayCenter = studBaseY + halfVert;
+
+              // Full-depth rafter overlap plane (1cm inside roof top surface so it sits deep in the rafter without protruding)
               const rafterLapPlane: ClipHalfPlane = {
                 a: side.sign * tanA,
                 b: 1,
-                c: topElevation + halfGableWidth * tanA + (rafterHeight * 0.5) / cosA,
+                c: topElevation + halfGableWidth * tanA + rafterHeight / cosA - 0.01,
               };
               const studFacePlane: ClipHalfPlane =
                 side.sign > 0
-                  ? { a: -1, b: 0, c: -studOuterX } // x >= studOuterX (plumb cut against right stud outer face)
-                  : { a: 1, b: 0, c: studOuterX };  // x <= studOuterX (plumb cut against left stud outer face)
+                  ? { a: -1, b: 0, c: -studOuterX } // x >= studOuterX (single straight miter cut against right stud)
+                  : { a: 1, b: 0, c: studOuterX };  // x <= studOuterX (single straight miter cut against left stud)
               const eaveBoundPlane: ClipHalfPlane =
                 side.sign > 0
                   ? { a: 1, b: 0, c: halfGableWidth }   // x <= +halfGableWidth
@@ -643,17 +671,17 @@ export function generateRoof(state: ProjectState): FramingMember[] {
               const diag = buildMiteredDiagonal(
                 `roof-attic-diag-${side.key}-${idx}`,
                 studOuterX,
-                studBaseY,
+                ayCenter,
                 bx,
-                by,
+                targetTopY,
                 webZ,
                 ATTIC_WEB_WIDTH,
                 rafterThickness,
                 [
-                  { a: 0, b: -1, c: -studBaseY }, // y >= studBaseY (horizontal seat cut on floor/chord)
-                  studFacePlane,                   // vertical plumb cut flush against vertical stud
+                  { a: 0, b: -1, c: -studBaseY }, // safety floor bound (touched only at bottom corner)
+                  studFacePlane,                   // single straight miter cut flush against vertical stud
                   eaveBoundPlane,                  // never exceeds outer wall
-                  rafterLapPlane,                  // sloped miter cut flush along rafter
+                  rafterLapPlane,                  // deep rafter cut flush 1cm below roof top plane
                 ]
               );
               if (diag) members.push(diag);

@@ -107,7 +107,8 @@ describe('Roof Construction Drawings & Cut Details', () => {
     expect(d.topEdgeLength).toBeGreaterThan(0.1);
     expect(d.bottomEdgeLength).toBeGreaterThan(0.1);
     expect(d.stockLength).toBeGreaterThan(d.bottomEdgeLength); // miter cut trims short side shorter than tip-to-tip stock
-    expect(d.studCutMitreDeg + d.floorCutMitreDeg).toBeCloseTo(90, 3);
+    expect(d.topCutLabel).toBe('Rafter');
+    expect(d.studCutMitreDeg).toBeGreaterThan(0);
 
     // 2. Monopitch flat roof
     const mono = makeRoofState({ type: 'flat', inclination: 12, flatStyle: 'monopitch', monopitchStudCount: 4 });
@@ -119,7 +120,8 @@ describe('Roof Construction Drawings & Cut Details', () => {
     monoSummary.diagonals.forEach((diag) => {
       expect(diag.stockLength).toBeGreaterThan(0.2);
       expect(diag.studCutMitreDeg).toBeGreaterThan(0);
-      expect(diag.studCutMitreDeg + diag.floorCutMitreDeg).toBeCloseTo(90, 3);
+      expect(diag.topCutLabel).toBe('Right Stud');
+      expect(diag.topCutMitreDeg).toBeCloseTo(diag.studCutMitreDeg, 3);
     });
   });
 

@@ -188,8 +188,7 @@ export default function RoofDrawing({ state, roofMembers, getCutIdentifier }: Ro
                 </div>
                 <div style={{ color: '#4fc3f7', marginTop: '2px' }}>
                   Cuts (from 90°): Stud <strong>{d.studCutMitreDeg.toFixed(1)}°</strong>
-                  {' | '}Floor <strong>{d.floorCutMitreDeg.toFixed(1)}°</strong>
-                  {' | '}Rafter <strong>{d.rafterCutMitreDeg.toFixed(1)}°</strong>
+                  {' | '}{d.topCutLabel} <strong>{d.topCutMitreDeg.toFixed(1)}°</strong>
                 </div>
               </div>
             ))}

@@ -458,7 +458,7 @@ export function exportBlueprintToPrintWindow(
           <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
             <td style="padding: 6px 8px; font-weight: 600; border: 1px solid #ddd;">${d.label} (${d.count}×)</td>
             <td style="padding: 6px 8px; border: 1px solid #ddd;">Stock ${d.stockLength.toFixed(3)}m • Top ${d.topEdgeLength.toFixed(3)}m • Bottom ${d.bottomEdgeLength.toFixed(3)}m</td>
-            <td style="padding: 6px 8px; border: 1px solid #ddd;">Stud ${d.studCutMitreDeg.toFixed(1)}° • Floor ${d.floorCutMitreDeg.toFixed(1)}° • Rafter ${d.rafterCutMitreDeg.toFixed(1)}°</td>
+            <td style="padding: 6px 8px; border: 1px solid #ddd;">Stud ${d.studCutMitreDeg.toFixed(1)}° • ${d.topCutLabel} ${d.topCutMitreDeg.toFixed(1)}°</td>
           </tr>
         `
       )

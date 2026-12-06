@@ -30,9 +30,9 @@ export interface DiagonalCutDetail {
   topEdgeLength: number;     // Actual measurable length of upper plank side
   bottomEdgeLength: number;  // Actual measurable length of lower plank side
   slopeDeg: number;          // Angle of brace above horizontal
-  studCutMitreDeg: number;   // Saw miter angle from 90° square cut against vertical stud (= slopeDeg)
-  floorCutMitreDeg: number;  // Saw miter angle from 90° square cut against horizontal floor (= 90° - slopeDeg)
-  rafterCutMitreDeg: number; // Saw miter angle from 90° square cut against sloped rafter
+  studCutMitreDeg: number;   // Single straight saw miter angle from 90° square cut against vertical stud (= slopeDeg)
+  topCutLabel: string;       // Describes the opposite end cut ('Rafter' for sturdy attic, 'Right Stud' for monopitch)
+  topCutMitreDeg: number;    // Saw miter angle from 90° square cut on the opposite end
 }
 
 export interface RoofCutSummary {
@@ -115,11 +115,11 @@ export function computeRoofCutSummary(
     const slopeDeg =
       Math.atan2(Math.abs(Math.sin(rotZ)), Math.abs(Math.cos(rotZ))) * (180 / Math.PI);
     const studCutMitreDeg = slopeDeg;
-    const floorCutMitreDeg = Math.max(0, 90 - slopeDeg);
-    // Rafter pitches at -pitchDeg relative to brace's +slopeDeg, so interior angle = slopeDeg + pitchDeg
-    const rafterCutMitreDeg = Math.abs(90 - (slopeDeg + inclination));
-
     const isMonopitch = m.id.includes('monopitch-diag');
+    // Monopitch has parallel stud cuts on both ends (= slopeDeg); sturdy attic top cut meets the sloped rafter
+    const topCutLabel = isMonopitch ? 'Right Stud' : 'Rafter';
+    const topCutMitreDeg = isMonopitch ? slopeDeg : Math.abs(90 - (slopeDeg + inclination));
+
     const bayIdx = isMonopitch ? m.id.split('-').pop() : '';
     const label = isMonopitch ? `Monopitch Diagonal #${Number(bayIdx) + 1}` : 'Sturdy Attic Diagonal Brace';
     const key = `${label}-${stockLen.toFixed(3)}-${slopeDeg.toFixed(1)}`;
@@ -138,8 +138,8 @@ export function computeRoofCutSummary(
         bottomEdgeLength,
         slopeDeg,
         studCutMitreDeg,
-        floorCutMitreDeg,
-        rafterCutMitreDeg,
+        topCutLabel,
+        topCutMitreDeg,
       });
     }
   });

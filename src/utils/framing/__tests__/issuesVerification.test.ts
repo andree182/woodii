@@ -324,14 +324,15 @@ describe('Issues Verification Suite', () => {
       // Must stay outside the empty rectangular attic room [-atticHalfW, +atticHalfW]
       expect(Math.abs(d.position[0])).toBeGreaterThan(atticHalfW);
       expect(d.profilePoints).toBeDefined();
-      expect(d.profilePoints!.length).toBeGreaterThan(3);
+      // Single clean miter cut on vertical stud + single clean cut deep in rafter = exactly 4 vertices (no 2-cut notch!)
+      expect(d.profilePoints!.length).toBe(4);
 
-      // Verify every vertex of the mitered plank stays strictly inside bounds AND hits the exact (studOuter, floor) corner
       const c = Math.cos(d.rotation[2]);
       const s = Math.sin(d.rotation[2]);
       const studOuterAbsX = atticHalfW + 0.09 / 2;
       let hasCornerContact = false;
       let studFaceVertices = 0;
+      let minClearanceToRoofTop = Infinity;
       for (const [lx, ly] of d.profilePoints!) {
         const wx = d.position[0] + lx * c - ly * s;
         const wy = d.position[1] + lx * s + ly * c;
@@ -340,6 +341,7 @@ describe('Issues Verification Suite', () => {
         if (distStud < 0.002) studFaceVertices++;
         if (distStud < 0.002 && distFloor < 0.002) hasCornerContact = true;
         const roofTop = topElev + (halfGableW - Math.abs(wx)) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+        minClearanceToRoofTop = Math.min(minClearanceToRoofTop, roofTop - wy);
         if (Math.abs(wx) < studOuterAbsX - 0.002) {
           throw new Error(`Sturdy attic diagonal ${d.id} overlaps vertical stud: |wx|=${Math.abs(wx)} < ${studOuterAbsX}`);
         }
@@ -350,9 +352,10 @@ describe('Issues Verification Suite', () => {
           throw new Error(`Sturdy attic diagonal ${d.id} protrudes through roof: ${wy} > ${roofTop}`);
         }
       }
-      // Mitered cut must bear flat along the vertical stud face (>= 2 vertices on stud face) AND fill the floor corner
-      expect(studFaceVertices).toBeGreaterThan(1);
+      // Single straight cut along vertical stud face (2 vertices) touching bottom corner, and deep into rafter (~1cm below top)
+      expect(studFaceVertices).toBe(2);
       expect(hasCornerContact).toBe(true);
+      expect(minClearanceToRoofTop).toBeCloseTo(0.01, 2);
     }
   });
 
