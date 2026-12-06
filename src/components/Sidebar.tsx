@@ -17,8 +17,8 @@ export default function Sidebar() {
 
   // Automatically switch to selection tab when any element (wall, door/window, floor, roof) is clicked/selected (except when we are on BOM tab)
   useEffect(() => {
-    if (selectedType && selectedType !== null && activeTab !== 'bom') {
-      setActiveTab('selection');
+    if (selectedType) {
+      setActiveTab((prev) => (prev === 'bom' ? prev : 'selection'));
     }
   }, [selectedId, selectedType]);
 

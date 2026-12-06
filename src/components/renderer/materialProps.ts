@@ -9,7 +9,7 @@ export const getMaterialProps = (
   const isSelected = selectedId === id;
   const mode = seeThroughMode;
   
-  let color = isSelected ? '#ff8c00' : defaultColor;
+  const color = isSelected ? '#ff8c00' : defaultColor;
   let opacity = 1.0;
   let transparent = false;
   let wireframe = false;

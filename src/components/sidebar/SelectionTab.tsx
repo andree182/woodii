@@ -1,5 +1,6 @@
 import { useProjectStore } from '../../store';
-import { RoofConfig } from '../../types';
+import { InternalWall, RoofConfig, RoofCoversConfig, SubObject, TopCoverConfig, Wall } from '../../types';
+import { clampOpeningRect, getWallLength } from '../../utils/wallGeometry';
 
 export default function SelectionTab() {
   const {
@@ -27,10 +28,10 @@ export default function SelectionTab() {
   const selectedType = uiState.selectedType;
 
   // Find currently selected object if any
-  let selectedWall: any = null;
-  let selectedInternalWall: any = null;
-  let selectedSubObj: any = null;
-  let parentWallIdOfSubObj: string = '';
+  let selectedWall: Wall | null = null;
+  let selectedInternalWall: InternalWall | null = null;
+  let selectedSubObj: SubObject | null = null;
+  let parentWallIdOfSubObj = '';
 
   if (selectedType === 'wall' && selectedId) {
     if (selectedId.startsWith('internal-')) {
@@ -48,7 +49,7 @@ export default function SelectionTab() {
       const wallId = parts.slice(2).join('-');
       const floor = floors.find((f) => f.id === floorId);
       if (floor) {
-        selectedWall = floor.walls.find((w) => w.id === wallId);
+        selectedWall = floor.walls.find((w) => w.id === wallId) ?? null;
       }
     }
   } else if (selectedType === 'subObject' && selectedId) {
@@ -69,7 +70,7 @@ export default function SelectionTab() {
           const found = wall.subObjects.find((obj) => obj.id === selectedId);
           if (found) {
             selectedSubObj = found;
-            selectedWall = wall;
+            selectedInternalWall = wall;
             parentWallIdOfSubObj = wall.id;
             break;
           }
@@ -79,7 +80,7 @@ export default function SelectionTab() {
     }
   }
 
-  const handleRoofChange = (key: keyof RoofConfig, val: any) => {
+  const handleRoofChange = <K extends keyof RoofConfig>(key: K, val: RoofConfig[K]) => {
     setRoofConfig({ [key]: val });
   };
 
@@ -122,7 +123,7 @@ export default function SelectionTab() {
             {selectedType === 'wall' && selectedWall && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
-                  Wall length: <strong>{Math.sqrt(Math.pow(selectedWall.end[0]-selectedWall.start[0], 2) + Math.pow(selectedWall.end[1]-selectedWall.start[1], 2)).toFixed(2)}m</strong>
+                  Wall length: <strong>{getWallLength(selectedWall).toFixed(2)}m</strong>
                 </p>
                 <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
                   Wall thickness: <strong>{selectedWall.thickness.toFixed(2)}m</strong>
@@ -180,10 +181,7 @@ export default function SelectionTab() {
               const wall = selectedInternalWall;
               const floor = floors.find(f => (f.internalWalls || []).some(w => w.id === selectedId));
               if (!floor) return null;
-              const length = Math.sqrt(
-                Math.pow(wall.end[0] - wall.start[0], 2) +
-                Math.pow(wall.end[1] - wall.start[1], 2)
-              );
+              const length = getWallLength(wall);
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
@@ -412,16 +410,8 @@ export default function SelectionTab() {
                   if (!newOpening) {
                     setRoofConfig({ roofOpening: undefined });
                   } else {
-                    const oWidth = Math.max(0.5, Math.min(dimensions.width - 0.4, newOpening.width));
-                    const oDepth = Math.max(0.5, Math.min(dimensions.depth - 0.4, newOpening.depth));
-                    const minX = -dimensions.width / 2 + oWidth / 2 + 0.2;
-                    const maxX = dimensions.width / 2 - oWidth / 2 - 0.2;
-                    const minZ = -dimensions.depth / 2 + oDepth / 2 + 0.2;
-                    const maxZ = dimensions.depth / 2 - oDepth / 2 - 0.2;
-                    const oX = Math.max(minX, Math.min(maxX, newOpening.x));
-                    const oZ = Math.max(minZ, Math.min(maxZ, newOpening.z));
                     setRoofConfig({
-                      roofOpening: { x: oX, z: oZ, width: oWidth, depth: oDepth }
+                      roofOpening: clampOpeningRect(newOpening, dimensions.width, dimensions.depth)
                     });
                   }
                 } else {
@@ -657,7 +647,7 @@ export default function SelectionTab() {
               <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Roof Type</label>
               <select
                 value={roof.type || 'saddle'}
-                onChange={(e) => handleRoofChange('type', e.target.value)}
+                onChange={(e) => handleRoofChange('type', e.target.value as RoofConfig['type'])}
                 style={{
                   width: '100%',
                   padding: '8px',
@@ -742,7 +732,7 @@ export default function SelectionTab() {
                 <select
                   value={topCover.material || 'shingles'}
                   onChange={(e) => {
-                    const material = e.target.value as any;
+                    const material = e.target.value as TopCoverConfig['material'];
                     if (material === 'shingles') {
                       setTopCoverConfig({ material, width: 1.0, height: 0.33, visibleWidth: 1.0, visibleHeight: 0.145 });
                     } else if (material === 'tiles') {
@@ -826,7 +816,7 @@ export default function SelectionTab() {
                 <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Sheeting Material</label>
                 <select
                   value={topCover.sheetingMaterial || 'osb_1250'}
-                  onChange={(e) => setTopCoverConfig({ sheetingMaterial: e.target.value as any })}
+                  onChange={(e) => setTopCoverConfig({ sheetingMaterial: e.target.value as TopCoverConfig['sheetingMaterial'] })}
                   style={{
                     width: '100%',
                     padding: '8px',
@@ -876,7 +866,7 @@ export default function SelectionTab() {
                 <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>Overhang Soffit (Bottom Cover)</label>
                 <select
                   value={roofCovers.soffitMaterial}
-                  onChange={(e) => setRoofCoversConfig({ soffitMaterial: e.target.value as any })}
+                  onChange={(e) => setRoofCoversConfig({ soffitMaterial: e.target.value as RoofCoversConfig['soffitMaterial'] })}
                   style={{ width: '100%', padding: '8px', backgroundColor: '#1a1a1a', border: '1px solid #444', borderRadius: '6px', color: '#e0e0e0', fontSize: '12px', marginBottom: '6px' }}
                 >
                   <option value="decking">Classic Wooden Decking</option>
@@ -916,7 +906,7 @@ export default function SelectionTab() {
                 <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>Eaves Fascia Board</label>
                 <select
                   value={roofCovers.fasciaMaterial}
-                  onChange={(e) => setRoofCoversConfig({ fasciaMaterial: e.target.value as any })}
+                  onChange={(e) => setRoofCoversConfig({ fasciaMaterial: e.target.value as RoofCoversConfig['fasciaMaterial'] })}
                   style={{ width: '100%', padding: '8px', backgroundColor: '#1a1a1a', border: '1px solid #444', borderRadius: '6px', color: '#e0e0e0', fontSize: '12px', marginBottom: '6px' }}
                 >
                   <option value="wood_board">Wooden Board</option>
@@ -955,7 +945,7 @@ export default function SelectionTab() {
                 <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>Gable Wind Board</label>
                 <select
                   value={roofCovers.gableMaterial}
-                  onChange={(e) => setRoofCoversConfig({ gableMaterial: e.target.value as any })}
+                  onChange={(e) => setRoofCoversConfig({ gableMaterial: e.target.value as RoofCoversConfig['gableMaterial'] })}
                   style={{ width: '100%', padding: '8px', backgroundColor: '#1a1a1a', border: '1px solid #444', borderRadius: '6px', color: '#e0e0e0', fontSize: '12px', marginBottom: '6px' }}
                 >
                   <option value="wood_board">Wooden Board</option>

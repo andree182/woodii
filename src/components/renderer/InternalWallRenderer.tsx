@@ -1,9 +1,23 @@
-import { InternalWall } from '../../types';
+import { InternalWall, SideCoverConfig } from '../../types';
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { getMaterialProps } from './materialProps';
 import { OpeningDragGuides } from './WallRenderer';
+import {
+  clampSubObjectVertical,
+  getFloorWallBaseHeight,
+  getInternalWallThickness,
+} from '../../utils/wallGeometry';
+import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
+
+interface InternalLayerSpec {
+  suffix: string;
+  zOffset: number;
+  depth: number;
+  color: string;
+  opacity: number;
+}
 
 export default function InternalWallRenderer({ wall, level }: { wall: InternalWall; level: number }) {
   const { controls } = useThree();
@@ -11,6 +25,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const floors = useProjectStore((state) => state.floors);
   const uiState = useProjectStore((state) => state.uiState);
   const wallCovers = useProjectStore((state) => state.wallCovers);
+  const showDimensionsOnDrag = useProjectStore((state) => state.structuralConfig?.showDimensionsOnDrag !== false);
   const selectObject = useProjectStore((state) => state.selectObject);
   const startDragging = useProjectStore((state) => state.startDragging);
   const stopDragging = useProjectStore((state) => state.stopDragging);
@@ -33,10 +48,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const wallId = wall.id;
   const isSelected = uiState.selectedId === wallId;
 
-  const joistHeight = 0.14;
-  const isTopFloor = level === totalFloors - 1;
-  const baseHeight = isTopFloor ? heightPerFloor : heightPerFloor - joistHeight;
-  const wallBaseHeight = baseHeight;
+  const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, heightPerFloor);
 
   const createInternalWallShape = (xStartOffset: number, xEndOffset: number) => {
     const shape = new Shape();
@@ -146,7 +158,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
           }
         ];
 
-        const renderSheathingPanels = (layer: any, config: any) => {
+        const renderSheathingPanels = (layer: InternalLayerSpec, config: SideCoverConfig) => {
           const panels: React.ReactNode[] = [];
           const isPanel = config.material.startsWith('osb') || config.material === 'plasterboard';
           const sheetW = config.length; 
@@ -267,16 +279,16 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               wall.start[0] - intersection.x,
               wall.start[1] - intersection.z
             ];
-            if (controls) (controls as any).enabled = false;
+            setControlsEnabled(controls, false);
             startDragging(wallId, 'internalWall', offset);
-            (e.target as any).setPointerCapture?.(e.pointerId);
+            capturePointer(e);
           }
         }}
         onPointerUp={(e) => {
           e.stopPropagation();
-          if (controls) (controls as any).enabled = true;
+          setControlsEnabled(controls, true);
           stopDragging();
-          (e.target as any).releasePointerCapture?.(e.pointerId);
+          releasePointer(e);
         }}
         onPointerMove={(e) => {
           if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWall') {
@@ -307,15 +319,15 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
             position={[0, wallBaseHeight / 2, 0]}
             onPointerDown={(e) => {
               e.stopPropagation();
-              if (controls) (controls as any).enabled = false;
+              setControlsEnabled(controls, false);
               startDragging(wallId, 'internalWallStart');
-              (e.target as any).setPointerCapture?.(e.pointerId);
+              capturePointer(e);
             }}
             onPointerUp={(e) => {
               e.stopPropagation();
-              if (controls) (controls as any).enabled = true;
+              setControlsEnabled(controls, true);
               stopDragging();
-              (e.target as any).releasePointerCapture?.(e.pointerId);
+              releasePointer(e);
             }}
             onPointerMove={(e) => {
               if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallStart') {
@@ -344,15 +356,15 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
             position={[length, wallBaseHeight / 2, 0]}
             onPointerDown={(e) => {
               e.stopPropagation();
-              if (controls) (controls as any).enabled = false;
+              setControlsEnabled(controls, false);
               startDragging(wallId, 'internalWallEnd');
-              (e.target as any).setPointerCapture?.(e.pointerId);
+              capturePointer(e);
             }}
             onPointerUp={(e) => {
               e.stopPropagation();
-              if (controls) (controls as any).enabled = true;
+              setControlsEnabled(controls, true);
               stopDragging();
-              (e.target as any).releasePointerCapture?.(e.pointerId);
+              releasePointer(e);
             }}
             onPointerMove={(e) => {
               if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallEnd') {
@@ -393,16 +405,16 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                   const cz = (wall.start[1] + wall.end[1]) / 2;
                   const initialAngle = Math.atan2(intersection.z - cz, intersection.x - cx);
                   
-                  if (controls) (controls as any).enabled = false;
+                  setControlsEnabled(controls, false);
                   startDragging(wallId, 'internalWallRotate', [initialAngle, rotationY]);
-                  (e.target as any).setPointerCapture?.(e.pointerId);
+                  capturePointer(e);
                 }
               }}
               onPointerUp={(e) => {
                 e.stopPropagation();
-                if (controls) (controls as any).enabled = true;
+                setControlsEnabled(controls, true);
                 stopDragging();
-                (e.target as any).releasePointerCapture?.(e.pointerId);
+                releasePointer(e);
               }}
               onPointerMove={(e) => {
                 if (uiState.isDragging && uiState.draggedId === wallId && uiState.draggedType === 'internalWallRotate') {
@@ -435,41 +447,18 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
         const isWindow = rawObj.type === 'window';
         const isOpening = rawObj.type === 'opening';
 
-        const defaultElevation = isDoor ? 0 : (isWindow ? 0.9 : 0);
-        const currentElevation = rawObj.elevation !== undefined ? rawObj.elevation : defaultElevation;
-        
-        const lumberThickness = wall.timberSize.thickness;
-        const doubleTopPlate = lumberThickness * 2;
-        const headerThickness = 0.14;
-        const topClearance = doubleTopPlate + headerThickness;
-        let clampedElevation = currentElevation;
-        let clampedHeight = rawObj.height;
-
-        if (isDoor) {
-          clampedElevation = 0;
-          clampedHeight = Math.max(0.1, Math.min(wallBaseHeight - topClearance, rawObj.height));
-        } else if (isWindow) {
-          const minElevation = lumberThickness;
-          clampedHeight = Math.max(0.1, Math.min(wallBaseHeight - topClearance - minElevation, rawObj.height));
-          clampedElevation = Math.max(minElevation, Math.min(wallBaseHeight - topClearance - clampedHeight, currentElevation));
-        } else {
-          if (currentElevation < 0.05) {
-            clampedElevation = 0;
-            clampedHeight = Math.max(0.1, Math.min(wallBaseHeight - topClearance, rawObj.height));
-          } else {
-            const minElevation = lumberThickness;
-            clampedHeight = Math.max(0.1, Math.min(wallBaseHeight - topClearance - minElevation, rawObj.height));
-            clampedElevation = Math.max(minElevation, Math.min(wallBaseHeight - topClearance - clampedHeight, currentElevation));
-          }
-        }
-        
+        const { height: clampedHeight, elevation: clampedElevation } = clampSubObjectVertical(
+          rawObj,
+          wallBaseHeight,
+          wall.timberSize.thickness
+        );
         const obj = { ...rawObj, height: clampedHeight, elevation: clampedElevation };
         const localY = obj.elevation + obj.height / 2;
         const objId = obj.id;
 
         const defaultColor = isOpening ? '#222222' : (obj.color || '#a0d0f0');
         const objMatProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, objId, defaultColor);
-        
+
         if (isOpening) {
           objMatProps.transparent = true;
           objMatProps.opacity = uiState.selectedId === objId ? 0.3 : 0.0;
@@ -481,7 +470,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
 
         const wallCenterX = startX + obj.position * Math.cos(rotationY);
         const wallCenterZ = startZ - obj.position * Math.sin(rotationY);
-        const wallThickness = wall.timberSize.width + wall.liningThickness * 2;
+        const wallThickness = getInternalWallThickness(wall);
 
         return (
           <group key={objId} position={[obj.position, localY, 0]}>
@@ -495,15 +484,15 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               onPointerDown={(e) => {
                 e.stopPropagation();
                 selectObject(objId, 'subObject');
-                if (controls) (controls as any).enabled = false;
+                setControlsEnabled(controls, false);
                 startDragging(objId, 'subObject');
-                (e.target as any).setPointerCapture?.(e.pointerId);
+                capturePointer(e);
               }}
               onPointerUp={(e) => {
                 e.stopPropagation();
-                if (controls) (controls as any).enabled = true;
+                setControlsEnabled(controls, true);
                 stopDragging();
-                (e.target as any).releasePointerCapture?.(e.pointerId);
+                releasePointer(e);
               }}
               onPointerMove={(e) => {
                 if (uiState.isDragging && uiState.draggedId === objId) {
@@ -561,7 +550,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               obj={obj}
               length={length}
               isDragging={uiState.isDragging && uiState.draggedId === objId}
-              showDimensions={useProjectStore.getState().structuralConfig?.showDimensionsOnDrag !== false}
+              showDimensions={showDimensionsOnDrag}
             />
           </group>
         );

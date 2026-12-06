@@ -1,6 +1,7 @@
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
+import { DEFAULT_ROOF_COVERS } from '../../utils/wallGeometry';
 
 export default function RoofRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
@@ -10,17 +11,7 @@ export default function RoofRenderer() {
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const wallPreset = useProjectStore((state) => state.wallPreset);
   const topCover = useProjectStore((state) => state.topCover);
-  const roofCovers = useProjectStore((state) => state.roofCovers) || {
-    soffitMaterial: 'decking',
-    soffitThickness: 0.015,
-    soffitWidth: 0.12,
-    fasciaMaterial: 'wood_board',
-    fasciaThickness: 0.02,
-    fasciaHeight: 0.18,
-    gableMaterial: 'wood_board',
-    gableThickness: 0.02,
-    gableHeight: 0.18,
-  };
+  const roofCovers = useProjectStore((state) => state.roofCovers) || DEFAULT_ROOF_COVERS;
   const selectObject = useProjectStore((state) => state.selectObject);
 
   const { width, depth, heightPerFloor } = dimensions;
@@ -351,54 +342,29 @@ export default function RoofRenderer() {
         )}
 
         {/* Gable wall fillings */}
-        {!matProps.wireframe && (
-          <>
-            {(() => {
-              const { outer, middle, inner } = wallLayers;
-              const T = outer + middle + inner;
-              const isSelected = uiState.selectedId === 'roof';
-              const layers = [
-                { suffix: 'outer', zOffset: inner + middle, depth: outer, color: wallPreset === 'diffusion_closed' ? '#5c3a21' : '#8b5a2b', opacity: mode === 'seeThrough' ? 0.15 : 1.0, xOffset: outer },
-                { suffix: 'middle', zOffset: inner, depth: wallPreset === 'diffusion_closed' ? 0 : middle, color: '#ded29e', opacity: mode === 'seeThrough' ? 0.25 : 1.0, xOffset: outer },
-                { suffix: 'inner', zOffset: 0, depth: inner, color: wallPreset === 'diffusion_open' ? '#d2b48c' : '#e6e6e6', opacity: mode === 'seeThrough' ? 0.5 : 1.0, xOffset: outer + middle }
-              ];
-              return (
-                <group position={[0, topElevation, depth / 2 - T / 2]} rotation={[0, 0, 0]}>
-                  {layers.filter(layer => layer.depth > 0.001).map((layer) => {
-                    const shape = createGableShape(layer.xOffset);
-                    return (
-                      <mesh key={`front-gable-${layer.suffix}`} position={[0, 0, layer.zOffset]} castShadow receiveShadow>
-                        <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
-                        <meshStandardMaterial
-                          color={isSelected ? '#ff8c00' : layer.color}
-                          roughness={0.7}
-                          transparent={mode === 'seeThrough'}
-                          opacity={layer.opacity}
-                          depthWrite={mode !== 'seeThrough'}
-                          side={mode === 'seeThrough' ? DoubleSide : FrontSide}
-                        />
-                      </mesh>
-                    );
-                  })}
-                </group>
-              );
-            })()}
+        {!matProps.wireframe && (() => {
+          const { outer, middle, inner } = wallLayers;
+          const T = outer + middle + inner;
+          const isSelected = uiState.selectedId === 'roof';
+          const layers = [
+            { suffix: 'outer', zOffset: inner + middle, depth: outer, color: wallPreset === 'diffusion_closed' ? '#5c3a21' : '#8b5a2b', opacity: mode === 'seeThrough' ? 0.15 : 1.0, xOffset: outer },
+            { suffix: 'middle', zOffset: inner, depth: wallPreset === 'diffusion_closed' ? 0 : middle, color: '#ded29e', opacity: mode === 'seeThrough' ? 0.25 : 1.0, xOffset: outer },
+            { suffix: 'inner', zOffset: 0, depth: inner, color: wallPreset === 'diffusion_open' ? '#d2b48c' : '#e6e6e6', opacity: mode === 'seeThrough' ? 0.5 : 1.0, xOffset: outer + middle },
+          ].filter((layer) => layer.depth > 0.001);
 
-            {(() => {
-              const { outer, middle, inner } = wallLayers;
-              const T = outer + middle + inner;
-              const isSelected = uiState.selectedId === 'roof';
-              const layers = [
-                { suffix: 'outer', zOffset: inner + middle, depth: outer, color: wallPreset === 'diffusion_closed' ? '#5c3a21' : '#8b5a2b', opacity: mode === 'seeThrough' ? 0.15 : 1.0, xOffset: outer },
-                { suffix: 'middle', zOffset: inner, depth: wallPreset === 'diffusion_closed' ? 0 : middle, color: '#ded29e', opacity: mode === 'seeThrough' ? 0.25 : 1.0, xOffset: outer },
-                { suffix: 'inner', zOffset: 0, depth: inner, color: wallPreset === 'diffusion_open' ? '#d2b48c' : '#e6e6e6', opacity: mode === 'seeThrough' ? 0.5 : 1.0, xOffset: outer + middle }
-              ];
-              return (
-                <group position={[0, topElevation, -depth / 2 + T / 2]} rotation={[0, Math.PI, 0]}>
-                  {layers.filter(layer => layer.depth > 0.001).map((layer) => {
+          const gableEnds: { key: string; zPos: number; rotY: number }[] = [
+            { key: 'front', zPos: depth / 2 - T / 2, rotY: 0 },
+            { key: 'back', zPos: -depth / 2 + T / 2, rotY: Math.PI },
+          ];
+
+          return (
+            <>
+              {gableEnds.map((end) => (
+                <group key={end.key} position={[0, topElevation, end.zPos]} rotation={[0, end.rotY, 0]}>
+                  {layers.map((layer) => {
                     const shape = createGableShape(layer.xOffset);
                     return (
-                      <mesh key={`back-gable-${layer.suffix}`} position={[0, 0, layer.zOffset]} castShadow receiveShadow>
+                      <mesh key={`${end.key}-gable-${layer.suffix}`} position={[0, 0, layer.zOffset]} castShadow receiveShadow>
                         <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
                         <meshStandardMaterial
                           color={isSelected ? '#ff8c00' : layer.color}
@@ -412,10 +378,10 @@ export default function RoofRenderer() {
                     );
                   })}
                 </group>
-              );
-            })()}
-          </>
-        )}
+              ))}
+            </>
+          );
+        })()}
       </group>
     );
   }

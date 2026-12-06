@@ -107,15 +107,15 @@ export default function HelpModal() {
           borderBottom: '1px solid #222',
           padding: '0 12px'
         }}>
-          {[
+          {([
             { id: 'overview', label: 'Overview' },
             { id: 'controls', label: 'View Controls' },
             { id: 'editing', label: 'Editing Guide' },
             { id: 'bom', label: 'Bill of Materials (BOM)' },
-          ].map((tab) => (
+          ] as const).map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveSubTab(tab.id as any)}
+              onClick={() => setActiveSubTab(tab.id)}
               style={{
                 padding: '12px 16px',
                 background: 'none',

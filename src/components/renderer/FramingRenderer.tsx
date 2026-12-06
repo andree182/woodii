@@ -1,12 +1,11 @@
 import { Shape } from 'three';
+import { ThreeEvent } from '@react-three/fiber';
 import { useProjectStore } from '../../store';
 import { generateFraming } from '../../utils/framingEngine';
 
 export default function FramingRenderer() {
-  const floors = useProjectStore((state) => state.floors);
-  const roof = useProjectStore((state) => state.roof);
-  const uiState = useProjectStore((state) => state.uiState);
-  const selectObject = useProjectStore((state) => state.selectObject);
+  const state = useProjectStore();
+  const { floors, roof, uiState, selectObject } = state;
 
   const totalFloors = floors.length;
 
@@ -22,7 +21,6 @@ export default function FramingRenderer() {
     ? (uiState.currentFloorView === -1 ? 0 : uiState.currentFloorView)
     : uiState.currentFloorView;
 
-  const state = useProjectStore.getState();
   const framingMembers = generateFraming(state);
 
   // Filter: in solid mode, only render screws. In seeThrough and studsOnly, render all.
@@ -84,7 +82,7 @@ export default function FramingRenderer() {
         
         const memberColor = isSelected ? '#ff8c00' : woodColor;
 
-        const handleClick = (e: any) => {
+        const handleClick = (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
           if (member.wallId && member.wallId.startsWith('internal-')) {
             selectObject(member.wallId, 'wall');
@@ -104,11 +102,11 @@ export default function FramingRenderer() {
           }
         };
 
-        const handlePointerOver = (e: any) => {
+        const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation();
           document.body.style.cursor = 'pointer';
         };
-        const handlePointerOut = (e: any) => {
+        const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation();
           document.body.style.cursor = 'auto';
         };

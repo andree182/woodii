@@ -4,6 +4,7 @@ import { OrbitControls, Grid, PointerLockControls, OrthographicCamera, Perspecti
 import { useProjectStore } from '../store';
 import BuildingRenderer from './BuildingRenderer';
 import { Vector3 } from 'three';
+import { updateControlsTarget } from './renderer/interactionUtils';
 
 const ORTHO_POS: [number, number, number] = [0, 15, 0.001];
 const PERSPECT_POS: [number, number, number] = [6, 6, 8];
@@ -40,32 +41,32 @@ function WalkingController({ heightPerFloor, currentFloor, buildingWidth, buildi
     };
   }, []);
 
-  const moveDirection = new Vector3();
-  const forward = new Vector3();
-  const right = new Vector3();
+  const moveDirection = useRef(new Vector3());
+  const forward = useRef(new Vector3());
+  const right = useRef(new Vector3());
 
   useFrame((_, delta) => {
     const speed = 2.5;
     const moveSpeed = speed * delta;
     
-    camera.getWorldDirection(forward);
-    forward.y = 0;
-    forward.normalize();
+    camera.getWorldDirection(forward.current);
+    forward.current.y = 0;
+    forward.current.normalize();
     
-    right.crossVectors(forward, camera.up);
-    right.y = 0;
-    right.normalize();
+    right.current.crossVectors(forward.current, camera.up);
+    right.current.y = 0;
+    right.current.normalize();
 
-    moveDirection.set(0, 0, 0);
+    moveDirection.current.set(0, 0, 0);
 
-    if (keys.current['w'] || keys.current['arrowup']) moveDirection.add(forward);
-    if (keys.current['s'] || keys.current['arrowdown']) moveDirection.sub(forward);
-    if (keys.current['d'] || keys.current['arrowright']) moveDirection.add(right);
-    if (keys.current['a'] || keys.current['arrowleft']) moveDirection.sub(right);
+    if (keys.current['w'] || keys.current['arrowup']) moveDirection.current.add(forward.current);
+    if (keys.current['s'] || keys.current['arrowdown']) moveDirection.current.sub(forward.current);
+    if (keys.current['d'] || keys.current['arrowright']) moveDirection.current.add(right.current);
+    if (keys.current['a'] || keys.current['arrowleft']) moveDirection.current.sub(right.current);
 
-    if (moveDirection.lengthSq() > 0) {
-      moveDirection.normalize().multiplyScalar(moveSpeed);
-      camera.position.add(moveDirection);
+    if (moveDirection.current.lengthSq() > 0) {
+      moveDirection.current.normalize().multiplyScalar(moveSpeed);
+      camera.position.add(moveDirection.current);
     }
 
     // footprint clamping with safety bounds (e.g. wall thickness 0.15 + clearance)
@@ -92,17 +93,11 @@ function CameraUpdater({ viewMode, currentFloor, heightPerFloor }: { viewMode: s
       const targetY = Math.max(0, currentFloor) * heightPerFloor;
       camera.position.set(0, targetY + 12, 0.001); // 0.001 to prevent lookAt gimbal skew
       camera.lookAt(0, targetY, 0);
-      if (controls && (controls as any).target) {
-        (controls as any).target.set(0, targetY, 0);
-        (controls as any).update();
-      }
+      updateControlsTarget(controls, 0, targetY, 0);
     } else if (viewMode === '3D' && lastViewMode.current !== '3D') {
       camera.position.set(6, 6, 8);
       camera.lookAt(0, 1.2, 0);
-      if (controls && (controls as any).target) {
-        (controls as any).target.set(0, 1.2, 0);
-        (controls as any).update();
-      }
+      updateControlsTarget(controls, 0, 1.2, 0);
     }
     lastViewMode.current = viewMode;
   }, [viewMode, currentFloor, heightPerFloor, camera, controls]);

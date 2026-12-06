@@ -1,4 +1,5 @@
 import { useProjectStore } from '../../store';
+import { ProjectState, SideCoverConfig } from '../../types';
 
 export default function GlobalTab() {
   const {
@@ -130,7 +131,7 @@ export default function GlobalTab() {
             <label style={{ fontSize: '11px', color: '#ccc' }}>Preset:</label>
             <select
               value={wallPreset}
-              onChange={(e) => setWallPreset(e.target.value as any)}
+              onChange={(e) => setWallPreset(e.target.value as ProjectState['wallPreset'])}
               style={{
                 width: '60%',
                 padding: '6px',
@@ -246,7 +247,7 @@ export default function GlobalTab() {
                 <select
                   value={wallCovers.external.material || 'rhombus'}
                   onChange={(e) => {
-                    const material = e.target.value as any;
+                    const material = e.target.value as SideCoverConfig['material'];
                     if (material === 'rhombus') {
                       setWallCoversConfig('external', { material, width: 0.09, length: 4.0, thickness: 0.02, gap: 0.01 });
                     } else if (material === 'decking') {
@@ -335,7 +336,7 @@ export default function GlobalTab() {
                 <select
                   value={wallCovers.internal.material || 'osb_1250'}
                   onChange={(e) => {
-                    const material = e.target.value as any;
+                    const material = e.target.value as SideCoverConfig['material'];
                     if (material === 'decking') {
                       setWallCoversConfig('internal', { material, width: 0.09, length: 4.0, thickness: 0.015, gap: 0 });
                     } else if (material === 'osb_1250') {

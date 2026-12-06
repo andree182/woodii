@@ -1,9 +1,24 @@
-import { Wall } from '../../types';
+import { SideCoverConfig, SubObject, Wall } from '../../types';
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { getMaterialProps } from './materialProps';
+import {
+  clampSubObjectVertical,
+  getOuterWallHeightAt,
+  getOuterWallHeightBounds,
+} from '../../utils/wallGeometry';
+import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
+
+interface WallLayerSpec {
+  suffix: string;
+  zOffset: number;
+  depth: number;
+  color: string;
+  opacity: number;
+  xStartOffset: number;
+  xEndOffset: number;
+}
 
 export default function WallRenderer({ wall, level, floorId }: { wall: Wall; level: number; floorId: string }) {
   const { controls } = useThree();
@@ -14,12 +29,13 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const wallPreset = useProjectStore((state) => state.wallPreset);
   const wallCovers = useProjectStore((state) => state.wallCovers);
+  const showDimensionsOnDrag = useProjectStore((state) => state.structuralConfig?.showDimensionsOnDrag !== false);
   const selectObject = useProjectStore((state) => state.selectObject);
   const startDragging = useProjectStore((state) => state.startDragging);
   const stopDragging = useProjectStore((state) => state.stopDragging);
   const updateDragPosition = useProjectStore((state) => state.updateDragPosition);
 
-  const { width, heightPerFloor } = dimensions;
+  const { heightPerFloor } = dimensions;
   const totalFloors = floors.length;
 
   const startX = wall.start[0];
@@ -34,60 +50,28 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const rotationY = -Math.atan2(dz, dx);
 
   const wallId = `${floorId}-${wall.id}`;
-  const isBack = wall.id === 'wall-back';
-
   const isTopFloor = level === totalFloors - 1;
-  const isFlatRoof = roof.type === 'flat';
-  const angleRad = (roof.inclination * Math.PI) / 180;
-  
-  const joistHeight = 0.14;
-  const baseHeight = isTopFloor ? heightPerFloor : heightPerFloor - joistHeight;
-  let customHeight = baseHeight;
+  const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof);
+  const customHeight = bounds.wallBaseHeight;
 
-  if (isTopFloor && isFlatRoof) {
-    if (wall.id === 'wall-left') {
-      customHeight = baseHeight + width * Math.tan(angleRad);
-    } else if (wall.id === 'wall-right') {
-      customHeight = baseHeight;
-    }
-  }
-
-  const hLeft = baseHeight + (width + wall.thickness) * Math.tan(angleRad);
-  const hRight = baseHeight;
+  const getLocalWallHeightAt = (x: number, yHeightOffset = 0) =>
+    getOuterWallHeightAt(wall, x, length, level, totalFloors, dimensions, roof) + yHeightOffset;
 
   const createWallShape = (xStartOffset: number, xEndOffset: number, yHeightOffset = 0) => {
     const shape = new Shape();
     shape.moveTo(xStartOffset, 0);
     shape.lineTo(length - xEndOffset, 0);
 
-    const targetHeight = customHeight + yHeightOffset;
-
-    if (isTopFloor && isFlatRoof && (wall.id === 'wall-front' || wall.id === 'wall-back')) {
-      const slopeStartHeight = isBack ? hRight : hLeft;
-      const slopeEndHeight = isBack ? hLeft : hRight;
-      
-      const yStart = slopeStartHeight + (xStartOffset / length) * (slopeEndHeight - slopeStartHeight) + yHeightOffset;
-      const yEnd = slopeStartHeight + ((length - xEndOffset) / length) * (slopeEndHeight - slopeStartHeight) + yHeightOffset;
-
-      shape.lineTo(length - xEndOffset, yEnd);
-      shape.lineTo(xStartOffset, yStart);
-    } else {
-      shape.lineTo(length - xEndOffset, targetHeight);
-      shape.lineTo(xStartOffset, targetHeight);
-    }
+    const yStartTop = getLocalWallHeightAt(xStartOffset, yHeightOffset);
+    const yEndTop = getLocalWallHeightAt(length - xEndOffset, yHeightOffset);
+    shape.lineTo(length - xEndOffset, yEndTop);
+    shape.lineTo(xStartOffset, yStartTop);
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
-      const isDoor = obj.type === 'door';
-      const defaultElevation = isDoor ? 0 : (obj.type === 'window' ? 0.9 : 0);
+      const defaultElevation = obj.type === 'window' ? 0.9 : 0;
       const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
-      
-      let localWallHeightAtObj = customHeight;
-      if (isTopFloor && isFlatRoof && (wall.id === 'wall-front' || wall.id === 'wall-back')) {
-        localWallHeightAtObj = isBack
-          ? hRight + obj.position * Math.tan(angleRad)
-          : hLeft - obj.position * Math.tan(angleRad);
-      }
+      const localWallHeightAtObj = getLocalWallHeightAt(obj.position);
       const clampedElevation = Math.max(0, Math.min(Math.max(0, localWallHeightAtObj - obj.height), currentElevation));
 
       const objLeft = obj.position - obj.width / 2;
@@ -114,19 +98,9 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
 
   const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number, yHeightOffset = 0) => {
     const shape = new Shape();
-    
-    const getWallHeightAtX = (x: number) => {
-      const base = customHeight + yHeightOffset;
-      if (isTopFloor && isFlatRoof && (wall.id === 'wall-front' || wall.id === 'wall-back')) {
-        const slopeStartHeight = isBack ? hRight : hLeft;
-        const slopeEndHeight = isBack ? hLeft : hRight;
-        return slopeStartHeight + (x / length) * (slopeEndHeight - slopeStartHeight) + yHeightOffset;
-      }
-      return base;
-    };
 
-    const yTopStart = Math.min(yStart + yHeight, getWallHeightAtX(xStart));
-    const yTopEnd = Math.min(yStart + yHeight, getWallHeightAtX(xEnd));
+    const yTopStart = Math.min(yStart + yHeight, getLocalWallHeightAt(xStart, yHeightOffset));
+    const yTopEnd = Math.min(yStart + yHeight, getLocalWallHeightAt(xEnd, yHeightOffset));
 
     if (yTopStart <= yStart && yTopEnd <= yStart) {
       return null;
@@ -139,16 +113,9 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
-      const isDoor = obj.type === 'door';
-      const defaultElevation = isDoor ? 0 : (obj.type === 'window' ? 0.9 : 0);
+      const defaultElevation = obj.type === 'window' ? 0.9 : 0;
       const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
-      
-      let localWallHeightAtObj = customHeight;
-      if (isTopFloor && isFlatRoof && (wall.id === 'wall-front' || wall.id === 'wall-back')) {
-        localWallHeightAtObj = isBack
-          ? hRight + obj.position * Math.tan(angleRad)
-          : hLeft - obj.position * Math.tan(angleRad);
-      }
+      const localWallHeightAtObj = getLocalWallHeightAt(obj.position);
       const clampedElevation = Math.max(0, Math.min(Math.max(0, localWallHeightAtObj - obj.height), currentElevation));
 
       const objLeft = obj.position - obj.width / 2;
@@ -217,7 +184,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
           }
         ];
 
-        const renderSheathingPanels = (layer: any, config: any) => {
+        const renderSheathingPanels = (layer: WallLayerSpec, config: SideCoverConfig) => {
           const panels: React.ReactNode[] = [];
           const isPanel = config.material.startsWith('osb') || config.material === 'plasterboard';
           const sheetW = config.length; 
@@ -334,15 +301,15 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             e.stopPropagation();
-            if (controls) (controls as any).enabled = false;
+            setControlsEnabled(controls, false);
             startDragging(wallId, 'wallHandle');
-            (e.target as any).setPointerCapture?.(e.pointerId);
+            capturePointer(e);
           }}
           onPointerUp={(e) => {
             e.stopPropagation();
-            if (controls) (controls as any).enabled = true;
+            setControlsEnabled(controls, true);
             stopDragging();
-            (e.target as any).releasePointerCapture?.(e.pointerId);
+            releasePointer(e);
           }}
           onPointerMove={(e) => {
             if (uiState.isDragging && uiState.draggedId === wallId) {
@@ -373,56 +340,15 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
         const isWindow = rawObj.type === 'window';
         const isOpening = rawObj.type === 'opening';
 
-        const defaultElevation = isDoor ? 0 : (isWindow ? 0.9 : 0);
-        const currentElevation = rawObj.elevation !== undefined ? rawObj.elevation : defaultElevation;
-        
-        let localWallHeightAtObj = customHeight;
-        if (isTopFloor && isFlatRoof && (wall.id === 'wall-front' || wall.id === 'wall-back')) {
-          localWallHeightAtObj = isBack
-            ? hRight + rawObj.position * Math.tan(angleRad)
-            : hLeft - rawObj.position * Math.tan(angleRad);
-        }
+        const localWallHeightAtObj = getLocalWallHeightAt(rawObj.position);
+        const { height: clampedHeight, elevation: clampedElevation } = clampSubObjectVertical(
+          rawObj,
+          localWallHeightAtObj
+        );
 
-        const lumberThickness = 0.04;
-        const doubleTopPlate = 0.08;
-        const headerThickness = 0.14;
-        const topClearance = doubleTopPlate + headerThickness;
-        let clampedElevation = currentElevation;
-        let clampedHeight = rawObj.height;
-
-        if (isDoor) {
-          clampedElevation = 0;
-          clampedHeight = Math.max(0.1, Math.min(localWallHeightAtObj - topClearance, rawObj.height));
-        } else if (isWindow) {
-          const minElevation = lumberThickness;
-          clampedHeight = Math.max(0.1, Math.min(localWallHeightAtObj - topClearance - minElevation, rawObj.height));
-          clampedElevation = Math.max(minElevation, Math.min(localWallHeightAtObj - topClearance - clampedHeight, currentElevation));
-        } else {
-          if (currentElevation < 0.05) {
-            clampedElevation = 0;
-            clampedHeight = Math.max(0.1, Math.min(localWallHeightAtObj - topClearance, rawObj.height));
-          } else {
-            const minElevation = lumberThickness;
-            clampedHeight = Math.max(0.1, Math.min(localWallHeightAtObj - topClearance - minElevation, rawObj.height));
-            clampedElevation = Math.max(minElevation, Math.min(localWallHeightAtObj - topClearance - clampedHeight, currentElevation));
-          }
-        }
-        
         const obj = { ...rawObj, height: clampedHeight, elevation: clampedElevation };
         const localY = obj.elevation + obj.height / 2;
         const objId = obj.id;
-
-        const defaultColor = isOpening ? '#222222' : (obj.color || '#a0d0f0');
-        const objMatProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, objId, defaultColor);
-        
-        if (isOpening) {
-          objMatProps.transparent = true;
-          objMatProps.opacity = uiState.selectedId === objId ? 0.3 : 0.0;
-          objMatProps.depthWrite = false;
-        } else if (isWindow) {
-          objMatProps.transparent = true;
-          objMatProps.opacity = uiState.selectedId === objId ? 0.8 : 0.4;
-        }
 
         return (
           <group key={objId} position={[obj.position, localY, 0]}>
@@ -436,15 +362,15 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               onPointerDown={(e) => {
                 e.stopPropagation();
                 selectObject(objId, 'subObject');
-                if (controls) (controls as any).enabled = false;
+                setControlsEnabled(controls, false);
                 startDragging(objId, 'subObject');
-                (e.target as any).setPointerCapture?.(e.pointerId);
+                capturePointer(e);
               }}
               onPointerUp={(e) => {
                 e.stopPropagation();
-                if (controls) (controls as any).enabled = true;
+                setControlsEnabled(controls, true);
                 stopDragging();
-                (e.target as any).releasePointerCapture?.(e.pointerId);
+                releasePointer(e);
               }}
               onPointerMove={(e) => {
                 if (uiState.isDragging && uiState.draggedId === objId) {
@@ -544,7 +470,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               obj={obj}
               length={length}
               isDragging={uiState.isDragging && uiState.draggedId === objId}
-              showDimensions={useProjectStore.getState().structuralConfig?.showDimensionsOnDrag !== false}
+              showDimensions={showDimensionsOnDrag}
             />
           </group>
         );
@@ -573,7 +499,7 @@ export function OpeningDragGuides({
   isDragging,
   showDimensions
 }: {
-  obj: any;
+  obj: SubObject & { elevation: number };
   length: number;
   isDragging: boolean;
   showDimensions: boolean;
