@@ -535,20 +535,30 @@ describe('Issues Verification Suite', () => {
   it('provides valid 5x3.5 flat/saddle, 6x6 house, and 2m-loft tiny house sample projects', () => {
     expect(DEMO_PROJECTS.cabin_5x35_flat).toBeDefined();
     expect(DEMO_PROJECTS.cabin_5x35_saddle).toBeDefined();
+    expect(DEMO_PROJECTS.cabin_35x5_flat).toBeDefined();
+    expect(DEMO_PROJECTS.cabin_35x5_saddle).toBeDefined();
     expect(DEMO_PROJECTS.complete_house_6x6).toBeDefined();
     expect(DEMO_PROJECTS.tiny_house).toBeDefined();
 
-    // 5x3.5 flat: no top/attic floor
+    // 5x3.5 flat: no top/attic floor (and 90°-rotated 3.5x5 counterpart)
     expect(DEMO_PROJECTS.cabin_5x35_flat.project.dimensions.width).toBe(5.0);
     expect(DEMO_PROJECTS.cabin_5x35_flat.project.dimensions.depth).toBe(3.5);
     expect(DEMO_PROJECTS.cabin_5x35_flat.project.roof.type).toBe('flat');
     expect(DEMO_PROJECTS.cabin_5x35_flat.project.roof.hasRoofFloor).toBe(false);
+    expect(DEMO_PROJECTS.cabin_35x5_flat.project.dimensions.width).toBe(3.5);
+    expect(DEMO_PROJECTS.cabin_35x5_flat.project.dimensions.depth).toBe(5.0);
+    expect(DEMO_PROJECTS.cabin_35x5_flat.project.roof.type).toBe('flat');
+    expect(DEMO_PROJECTS.cabin_35x5_flat.project.roof.hasRoofFloor).toBe(false);
 
-    // 5x3.5 saddle: with top/attic floor
+    // 5x3.5 saddle: with top/attic floor (and 90°-rotated 3.5x5 counterpart)
     expect(DEMO_PROJECTS.cabin_5x35_saddle.project.dimensions.width).toBe(5.0);
     expect(DEMO_PROJECTS.cabin_5x35_saddle.project.dimensions.depth).toBe(3.5);
     expect(DEMO_PROJECTS.cabin_5x35_saddle.project.roof.type).toBe('saddle');
     expect(DEMO_PROJECTS.cabin_5x35_saddle.project.roof.hasRoofFloor).toBe(true);
+    expect(DEMO_PROJECTS.cabin_35x5_saddle.project.dimensions.width).toBe(3.5);
+    expect(DEMO_PROJECTS.cabin_35x5_saddle.project.dimensions.depth).toBe(5.0);
+    expect(DEMO_PROJECTS.cabin_35x5_saddle.project.roof.type).toBe('saddle');
+    expect(DEMO_PROJECTS.cabin_35x5_saddle.project.roof.hasRoofFloor).toBe(true);
 
     // 6x6 complete house: 2 floors with inner rooms
     expect(DEMO_PROJECTS.complete_house_6x6.project.dimensions.width).toBe(6.0);
@@ -584,10 +594,10 @@ describe('Issues Verification Suite', () => {
       const bom = calculateCoversBOM(fullState);
       expect(bom.roof.roofArea).toBeGreaterThan(0);
 
-      if (key === 'cabin_5x35_flat') {
+      if (key === 'cabin_5x35_flat' || key === 'cabin_35x5_flat') {
         expect(members.filter((m) => m.floorId === 'floor-roof').length).toBe(0);
       }
-      if (key === 'cabin_5x35_saddle') {
+      if (key === 'cabin_5x35_saddle' || key === 'cabin_35x5_saddle') {
         expect(members.filter((m) => m.floorId === 'floor-roof').length).toBeGreaterThan(0);
       }
     }

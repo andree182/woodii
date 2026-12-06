@@ -248,6 +248,156 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
     }
   },
 
+  cabin_35x5_flat: {
+    name: "Studio Cabin 3.5×5m (Flat Roof 90°, No Top Floor)",
+    project: {
+      buildingType: 'garden_flat',
+      dimensions: { width: 3.5, depth: 5.0, heightPerFloor: 2.5 },
+      wallPreset: 'diffusion_open',
+      wallLayers: { outer: 0.02, middle: 0.10, inner: 0.02 },
+      structuralConfig: { wallBlocking: true, floorBlocking: true },
+      foundation: { type: 'screws' },
+      roof: {
+        type: 'flat',
+        inclination: 10,
+        overhang: 0.35,
+        gableOverhang: 0.25,
+        flatStyle: 'empty',
+        hasRoofFloor: false,
+        thickness: 0.15,
+        constructionWidth: 0.12,
+      },
+      roofCovers: {
+        ...DEFAULT_ROOF_COVERS,
+        flashingMaterial: 'steel',
+        gutterMaterial: 'steel',
+      },
+      floors: [
+        {
+          id: 'floor-0',
+          level: 0,
+          walls: [
+            {
+              id: 'wall-front',
+              start: [-1.82, 2.5],
+              end: [1.82, 2.5],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-flat-front', type: 'window', position: 1.82, width: 1.3, height: 1.2, elevation: 0.85, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-right',
+              start: [1.75, 2.43],
+              end: [1.75, -2.43],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-flat-right', type: 'window', position: 2.43, width: 1.5, height: 1.0, elevation: 1.0, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-back',
+              start: [1.82, -2.5],
+              end: [-1.82, -2.5],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-flat-back', type: 'window', position: 1.82, width: 1.3, height: 1.2, elevation: 0.85, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-left',
+              start: [-1.75, -2.43],
+              end: [-1.75, 2.43],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'door-cabin-35x5-flat-0', type: 'door', position: 1.2, width: 0.9, height: 2.0, color: '#3e2723' },
+                { id: 'window-cabin-35x5-flat-left', type: 'window', position: 3.15, width: 1.8, height: 1.35, elevation: 0.8, color: '#ffffff' }
+              ]
+            }
+          ],
+          internalWalls: []
+        }
+      ]
+    }
+  },
+
+  cabin_35x5_saddle: {
+    name: "Garden Cabin 3.5×5m (Saddle Roof 90° & Top Floor)",
+    project: {
+      buildingType: 'garden_saddle',
+      dimensions: { width: 3.5, depth: 5.0, heightPerFloor: 2.5 },
+      wallPreset: 'diffusion_open',
+      wallLayers: { outer: 0.02, middle: 0.10, inner: 0.02 },
+      structuralConfig: { wallBlocking: true, floorBlocking: true },
+      foundation: { type: 'screws' },
+      roof: {
+        type: 'saddle',
+        inclination: 45,
+        overhang: 0.35,
+        gableOverhang: 0.30,
+        saddleStyle: 'sturdy_attic',
+        atticWidthRatio: 0.5,
+        collarTieHeight: 1.45,
+        hasRoofFloor: true,
+        roofFloorJoistHeight: 0.16,
+        thickness: 0.15,
+        constructionWidth: 0.12,
+        roofOpening: { x: 0.0, z: -1.35, width: 0.9, depth: 1.2 },
+      },
+      roofCovers: {
+        ...DEFAULT_ROOF_COVERS,
+        flashingMaterial: 'steel',
+        gutterMaterial: 'steel',
+      },
+      floors: [
+        {
+          id: 'floor-0',
+          level: 0,
+          walls: [
+            {
+              id: 'wall-front',
+              start: [-1.82, 2.5],
+              end: [1.82, 2.5],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-saddle-front', type: 'window', position: 1.82, width: 1.2, height: 1.15, elevation: 0.85, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-right',
+              start: [1.75, 2.43],
+              end: [1.75, -2.43],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'door-cabin-35x5-saddle-0', type: 'door', position: 1.2, width: 0.9, height: 2.0, color: '#3e2723' },
+                { id: 'window-cabin-35x5-saddle-right', type: 'window', position: 3.15, width: 1.6, height: 1.2, elevation: 0.85, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-back',
+              start: [1.82, -2.5],
+              end: [-1.82, -2.5],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-saddle-back', type: 'window', position: 1.82, width: 1.2, height: 1.15, elevation: 0.85, color: '#ffffff' }
+              ]
+            },
+            {
+              id: 'wall-left',
+              start: [-1.75, -2.43],
+              end: [-1.75, 2.43],
+              thickness: 0.14,
+              subObjects: [
+                { id: 'window-cabin-35x5-saddle-left', type: 'window', position: 2.43, width: 1.4, height: 1.0, elevation: 1.0, color: '#ffffff' }
+              ]
+            }
+          ],
+          internalWalls: []
+        }
+      ]
+    }
+  },
+
   tiny_house: {
     name: "Tiny House (5×3m, 2m Sleeping Loft)",
     project: {
