@@ -3,10 +3,10 @@ import { useProjectStore } from '../../store';
 import { FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
 import {
-  DEFAULT_ROOF_COVERS,
   clipRectToRoofPlanes,
   getTotalBuildingWallHeight,
   isRoofFloorEnabled,
+  resolveRoofCovers,
 } from '../../utils/wallGeometry';
 import { SideCoverConfig } from '../../types';
 import {
@@ -26,7 +26,8 @@ export default function RoofRenderer() {
   const wallPreset = useProjectStore((state) => state.wallPreset);
   const wallCovers = useProjectStore((state) => state.wallCovers);
   const topCover = useProjectStore((state) => state.topCover);
-  const roofCovers = useProjectStore((state) => state.roofCovers) || DEFAULT_ROOF_COVERS;
+  const rawRoofCovers = useProjectStore((state) => state.roofCovers);
+  const roofCovers = resolveRoofCovers(rawRoofCovers);
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
 
@@ -270,6 +271,350 @@ export default function RoofRenderer() {
     );
   };
 
+  // Helper: Computes overlapped strip segments [start, end] along a continuous roof edge
+  const computeOverlappedSegments = (totalLen: number, pieceLen: number, overlap: number) => {
+    const safePiece = Math.max(0.2, pieceLen);
+    const safeOverlap = Math.max(0, Math.min(overlap, safePiece * 0.5));
+    if (totalLen <= safePiece + 1e-6) {
+      return [{ start: 0, end: totalLen, index: 0 }];
+    }
+    const advance = safePiece - safeOverlap;
+    const segments: { start: number; end: number; index: number }[] = [];
+    let cursor = 0;
+    let idx = 0;
+    while (cursor < totalLen - 1e-4) {
+      const end = Math.min(totalLen, cursor + safePiece);
+      segments.push({ start: cursor, end, index: idx });
+      if (end >= totalLen - 1e-4) break;
+      cursor += advance;
+      idx++;
+    }
+    return segments;
+  };
+
+  const getMetalVisual = (material: string) => {
+    switch (material) {
+      case 'aluminum':
+        return { color: '#9aa3ab', metalness: 0.72, roughness: 0.32 };
+      case 'copper':
+        return { color: '#a85c38', metalness: 0.78, roughness: 0.32 };
+      case 'pvc':
+        return { color: '#3a3f44', metalness: 0.1, roughness: 0.55 };
+      default:
+        return { color: '#2f353b', metalness: 0.65, roughness: 0.36 };
+    }
+  };
+
+  const fasciaOutOffset = mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none'
+    ? roofCovers.fasciaThickness + 0.002
+    : 0;
+
+  // Helper: Renders sloped gable/rake L-flashing with visible overlap joints along both Z ends of a slope
+  const renderGableFlashing = (slopeL: number, isFlat = false) => {
+    if (roofCovers.flashingMaterial === 'none') return null;
+    if (mode !== 'sheathing' && mode !== 'solid') return null;
+
+    const metal = getMetalVisual(roofCovers.flashingMaterial);
+    const flashingT = 0.004;
+    const widthVal = Math.max(0.05, roofCovers.flashingWidth);
+    const deckLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    const dropLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    const ridgeInset = isFlat ? 0 : 0.002;
+    const runLen = Math.max(0.05, slopeL - ridgeInset);
+    const shingleTopH = roofLayerHeight + SHINGLE_THICKNESS + (mode === 'sheathing' ? 0.006 : 0.004);
+    const segments = computeOverlappedSegments(runLen, roofCovers.flashingPieceLength, roofCovers.flashingOverlap);
+
+    const sides: (-1 | 1)[] = [-1, 1];
+    return (
+      <group>
+        {sides.map((signZ) =>
+          segments.map((seg) => {
+            const segLen = seg.end - seg.start;
+            if (segLen <= 0.01) return null;
+            const step = (seg.index % 2) * 0.0014;
+            const yTop = shingleTopH + step;
+            const xDeckCenter = ridgeInset + seg.start + segLen / 2 - yTop * Math.tan(angleRad);
+            const zOuterFace = signZ * (roofDepth / 2 + 0.004 + step);
+            const zDeckCenter = signZ * (roofDepth / 2 + 0.004 + step + flashingT - deckLeg / 2);
+
+            const apronShape = createSlopeShape(segLen, dropLeg);
+            const yApron = yTop + flashingT - dropLeg;
+            const xApron = ridgeInset + seg.start - yApron * Math.tan(angleRad);
+            const zApronMin = signZ > 0 ? zOuterFace : zOuterFace - flashingT;
+
+            return (
+              <group key={`gable-flash-${signZ}-${seg.index}`}>
+                {/* Top flange resting along roof edge */}
+                <mesh position={[xDeckCenter, yTop + flashingT / 2, zDeckCenter]} castShadow receiveShadow>
+                  <boxGeometry args={[segLen, flashingT, deckLeg]} />
+                  <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+                </mesh>
+                {/* Plumb-cut vertical-to-slope outer apron */}
+                <mesh position={[xApron, yApron, zApronMin]} castShadow receiveShadow>
+                  <extrudeGeometry args={[apronShape, { depth: flashingT, bevelEnabled: false }]} />
+                  <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+                </mesh>
+              </group>
+            );
+          })
+        )}
+      </group>
+    );
+  };
+
+  // Helper: Renders horizontal eave drip-edge (or high-edge cap) flashing in world space with overlap joints
+  const renderEaveFlashing = (
+    keyPrefix: string,
+    signX: -1 | 1,
+    eaveHalfWidth: number,
+    yTopEave: number,
+    slopeDownTowardSignX: boolean
+  ) => {
+    if (roofCovers.flashingMaterial === 'none') return null;
+    if (mode !== 'sheathing' && mode !== 'solid') return null;
+
+    const metal = getMetalVisual(roofCovers.flashingMaterial);
+    const flashingT = 0.004;
+    const widthVal = Math.max(0.05, roofCovers.flashingWidth);
+    const deckLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    const dropLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    const runLen = roofDepth + 0.012;
+    const segments = computeOverlappedSegments(runLen, roofCovers.flashingPieceLength, roofCovers.flashingOverlap);
+    const baseOuterX = signX * (eaveHalfWidth + fasciaOutOffset + 0.003);
+    const topEdgeY = yTopEave + (SHINGLE_THICKNESS + (mode === 'sheathing' ? 0.005 : 0.003)) / Math.cos(angleRad);
+    // Rotation of top deck flange so it lies flush along the roof slope inward from the edge
+    const deckTiltZ = slopeDownTowardSignX ? -signX * angleRad : signX * angleRad;
+
+    return (
+      <group>
+        {segments.map((seg) => {
+          const segLen = seg.end - seg.start;
+          if (segLen <= 0.01) return null;
+          const step = (seg.index % 2) * 0.0014;
+          const zCenter = -runLen / 2 + (seg.start + seg.end) / 2;
+          const outerX = baseOuterX + signX * step;
+          const yTop = topEdgeY + step;
+
+          return (
+            <group key={`${keyPrefix}-eave-flash-${seg.index}`} position={[outerX, yTop, zCenter]}>
+              {/* Vertical drip apron covering top of fascia */}
+              <mesh position={[signX * (flashingT / 2), -dropLeg / 2, 0]} castShadow receiveShadow>
+                <boxGeometry args={[flashingT, dropLeg, segLen]} />
+                <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+              </mesh>
+              {/* Outward bottom drip kick (channels water cleanly into gutter) */}
+              {slopeDownTowardSignX && (
+                <mesh
+                  position={[signX * (flashingT + 0.007), -dropLeg - 0.005, 0]}
+                  rotation={[0, 0, signX * 0.65]}
+                  castShadow
+                >
+                  <boxGeometry args={[flashingT, 0.016, segLen]} />
+                  <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+                </mesh>
+              )}
+              {/* Top roof-edge flange extending inward along slope */}
+              <group rotation={[0, 0, deckTiltZ]}>
+                <mesh position={[-signX * (deckLeg / 2), flashingT / 2, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[deckLeg, flashingT, segLen]} />
+                  <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+                </mesh>
+              </group>
+            </group>
+          );
+        })}
+      </group>
+    );
+  };
+
+  // Helper: Half-round open trough 2D profile (top rim at y=0, bottom at y=-radius)
+  const createHalfRoundGutterShape = (radius: number, wallT: number) => {
+    const shape = new Shape();
+    const steps = 16;
+    const innerR = Math.max(0.01, radius - wallT);
+    // Outer semicircular arc from angle 0 (+X) through -PI/2 (-Y) to -PI (-X)
+    for (let i = 0; i <= steps; i++) {
+      const a = -(i / steps) * Math.PI;
+      const px = Math.cos(a) * radius;
+      const py = Math.sin(a) * radius;
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    // Inner semicircular arc back from -PI to 0
+    for (let i = steps; i >= 0; i--) {
+      const a = -(i / steps) * Math.PI;
+      shape.lineTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+    }
+    shape.closePath();
+    return shape;
+  };
+
+  // Helper: Half-disc end cap shape matching gutter trough radius
+  const createGutterEndCapShape = (radius: number) => {
+    const shape = new Shape();
+    const steps = 16;
+    shape.moveTo(radius, 0);
+    for (let i = 1; i <= steps; i++) {
+      const a = -(i / steps) * Math.PI;
+      shape.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+    }
+    shape.closePath();
+    return shape;
+  };
+
+  // Helper: Renders complete half-round gutter trough, end caps, brackets, drop outlet, and downspout to grade
+  const renderGutterRun = (
+    keyPrefix: string,
+    signX: -1 | 1,
+    eaveHalfWidth: number,
+    yTopEave: number
+  ) => {
+    if (roofCovers.gutterMaterial === 'none') return null;
+    if (mode !== 'sheathing' && mode !== 'solid') return null;
+
+    const metal = getMetalVisual(roofCovers.gutterMaterial);
+    const gutterR = Math.max(0.04, roofCovers.gutterDiameter / 2);
+    const gutterWallT = 0.005;
+    const gutterLen = roofDepth + 0.012;
+    const xFasciaOuter = signX * (eaveHalfWidth + fasciaOutOffset);
+    const gutterX = xFasciaOuter + signX * (gutterR + 0.014);
+    const gutterRimY = yTopEave - 0.032;
+    const gutterBottomY = gutterRimY - gutterR;
+
+    const troughShape = createHalfRoundGutterShape(gutterR, gutterWallT);
+    const capShape = createGutterEndCapShape(gutterR + 0.002);
+
+    // Brackets spaced every <= 0.60m along Z
+    const bracketCount = Math.max(2, Math.ceil(roofDepth / 0.6) + 1);
+    const bracketPositions: number[] = [];
+    for (let i = 0; i < bracketCount; i++) {
+      const t = bracketCount === 1 ? 0.5 : i / (bracketCount - 1);
+      bracketPositions.push(-roofDepth / 2 + 0.06 + t * Math.max(0.05, roofDepth - 0.12));
+    }
+
+    // Downspout placement near the front outer side-wall corner
+    const pipeR = Math.max(0.025, roofCovers.downspoutDiameter / 2);
+    const downspoutZ = Math.max(-depth / 2 + 0.12, depth / 2 - 0.14);
+    const wallPipeX = signX * (halfGableWidth + pipeR + 0.028);
+    const dx = Math.abs(gutterX - wallPipeX);
+    const yOutletBottom = gutterBottomY - 0.055;
+    const yShoe = 0.16;
+    const hasSwanNeck = dx > 0.03;
+    const yElbowTop = yOutletBottom;
+    const yElbowBot = hasSwanNeck ? Math.max(yShoe + 0.15, yElbowTop - dx) : yElbowTop;
+    const swanLen = hasSwanNeck ? Math.hypot(dx, yElbowTop - yElbowBot) : 0;
+    const swanAngleZ = hasSwanNeck ? -signX * Math.atan2(dx, yElbowTop - yElbowBot) : 0;
+    const vertStartY = hasSwanNeck ? yElbowBot : yOutletBottom;
+    const vertLen = Math.max(0.1, vertStartY - yShoe);
+    const pipeX = hasSwanNeck ? wallPipeX : gutterX;
+
+    // Wall pipe clamps every ~1.5m along the vertical pipe
+    const clampCount = Math.max(2, Math.ceil(vertLen / 1.5) + 1);
+    const clampYs: number[] = [];
+    for (let i = 0; i < clampCount; i++) {
+      const t = clampCount === 1 ? 0.5 : i / (clampCount - 1);
+      clampYs.push(yShoe + 0.15 + t * Math.max(0.05, vertLen - 0.25));
+    }
+
+    return (
+      <group key={`${keyPrefix}-gutter-run`}>
+        {/* Half-round gutter trough */}
+        <mesh position={[gutterX, gutterRimY, -gutterLen / 2]} castShadow receiveShadow>
+          <extrudeGeometry args={[troughShape, { depth: gutterLen, bevelEnabled: false }]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+
+        {/* Front & back end caps */}
+        <mesh position={[gutterX, gutterRimY, gutterLen / 2]} castShadow>
+          <extrudeGeometry args={[capShape, { depth: 0.006, bevelEnabled: false }]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+        <mesh position={[gutterX, gutterRimY, -gutterLen / 2 - 0.006]} castShadow>
+          <extrudeGeometry args={[capShape, { depth: 0.006, bevelEnabled: false }]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+
+        {/* Gutter mounting brackets */}
+        {bracketPositions.map((bz, idx) => (
+          <group key={`${keyPrefix}-bracket-${idx}`} position={[0, 0, bz]}>
+            {/* Fascia standoff strap */}
+            <mesh position={[(xFasciaOuter + gutterX - signX * gutterR) / 2, gutterRimY - gutterR * 0.45, 0]}>
+              <boxGeometry args={[Math.abs(gutterX - signX * gutterR - xFasciaOuter) + 0.008, 0.012, 0.022]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+            {/* Under-trough cradle bar */}
+            <mesh position={[gutterX, gutterBottomY - 0.005, 0]}>
+              <boxGeometry args={[gutterR * 1.6, 0.008, 0.022]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Drop outlet funnel */}
+        <mesh position={[gutterX, gutterBottomY - 0.028, downspoutZ]} castShadow>
+          <cylinderGeometry args={[pipeR * 1.25, pipeR * 1.02, 0.065, 14]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+
+        {/* Overhang swan-neck offset pipe + 2 elbow collars */}
+        {hasSwanNeck && (
+          <>
+            <mesh position={[gutterX, yElbowTop, downspoutZ]} castShadow>
+              <sphereGeometry args={[pipeR * 1.12, 12, 10]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+            <mesh
+              position={[(gutterX + wallPipeX) / 2, (yElbowTop + yElbowBot) / 2, downspoutZ]}
+              rotation={[0, 0, swanAngleZ]}
+              castShadow
+            >
+              <cylinderGeometry args={[pipeR, pipeR, swanLen, 14]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+            <mesh position={[wallPipeX, yElbowBot, downspoutZ]} castShadow>
+              <sphereGeometry args={[pipeR * 1.12, 12, 10]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+          </>
+        )}
+
+        {/* Main vertical downspout pipe */}
+        <mesh position={[pipeX, yShoe + vertLen / 2, downspoutZ]} castShadow receiveShadow>
+          <cylinderGeometry args={[pipeR, pipeR, vertLen, 14]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+
+        {/* Bottom discharge elbow & outward kick-out shoe (above Y=0) */}
+        <mesh position={[pipeX, yShoe, downspoutZ]} castShadow>
+          <sphereGeometry args={[pipeR * 1.12, 12, 10]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+        <mesh
+          position={[pipeX + signX * 0.048, yShoe - 0.048, downspoutZ]}
+          rotation={[0, 0, signX * (Math.PI / 4)]}
+          castShadow
+        >
+          <cylinderGeometry args={[pipeR * 1.02, pipeR * 1.02, 0.13, 14]} />
+          <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+        </mesh>
+
+        {/* Wall pipe clamps */}
+        {clampYs.map((cy, idx) => (
+          <group key={`${keyPrefix}-clamp-${idx}`} position={[0, cy, downspoutZ]}>
+            <mesh position={[pipeX, 0, 0]}>
+              <cylinderGeometry args={[pipeR + 0.006, pipeR + 0.006, 0.022, 14]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+            <mesh position={[(pipeX + signX * halfGableWidth) / 2, 0, 0]}>
+              <boxGeometry args={[Math.abs(pipeX - signX * halfGableWidth), 0.014, 0.016]} />
+              <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+    );
+  };
+
   // Render method for a single slope group
   const renderSlopeAssembly = (
     partKey: string,
@@ -317,6 +662,9 @@ export default function RoofRenderer() {
                 {renderGableTrim(slopeLength, -roofDepth / 2 + gableThickness / 2 - 0.0015, isFlat)}
               </>
             )}
+
+            {/* 5. Gable / Rake Edge Flashing (with overlap) */}
+            {renderGableFlashing(slopeLength, isFlat)}
           </>
         ) : (
           /* Solid or See-through Mode: Render full slope block centered at slopeLength/2 for accurate depth sorting */
@@ -354,6 +702,7 @@ export default function RoofRenderer() {
             
             {/* Show detailed shingles on top of Solid mode for extra premium look */}
             {mode === 'solid' && renderShinglesSlope(roofDepth, slopeLength)}
+            {mode === 'solid' && renderGableFlashing(slopeLength, isFlat)}
           </group>
         )}
       </group>
@@ -395,6 +744,13 @@ export default function RoofRenderer() {
             </mesh>
           </>
         )}
+
+        {/* Eave Drip-Edge & High-Edge Flashing */}
+        {renderEaveFlashing('flat-low', 1, halfFlatRoofWidth, yTopRight, true)}
+        {renderEaveFlashing('flat-high', -1, halfFlatRoofWidth, yTopLeft, false)}
+
+        {/* Rain Gutter & Downspout along low (right) eave only */}
+        {renderGutterRun('flat-low', 1, halfFlatRoofWidth, yTopRight)}
       </group>
     );
   } else {
@@ -453,6 +809,14 @@ export default function RoofRenderer() {
             </mesh>
           </>
         )}
+
+        {/* Eave Drip-Edge Flashing on both eaves */}
+        {renderEaveFlashing('saddle-right', 1, halfRoofWidth, yTopEave, true)}
+        {renderEaveFlashing('saddle-left', -1, halfRoofWidth, yTopEave, true)}
+
+        {/* Rain Gutters & Downspouts on both eaves */}
+        {renderGutterRun('saddle-right', 1, halfRoofWidth, yTopEave)}
+        {renderGutterRun('saddle-left', -1, halfRoofWidth, yTopEave)}
 
         {/* Gable wall fillings (rendered here only when attic floor separates top floor from gable; otherwise WallRenderer draws full vaulted gable walls) */}
         {!matProps.wireframe && isRoofFloorEnabled(roof) && (() => {
