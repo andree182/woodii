@@ -28,10 +28,12 @@ export function generateScrews(state: ProjectState): FramingMember[] {
           const sz = -outerD / 2 + (j * (outerD / numSpacesZ));
           members.push({
             id: `foundation-screw-${i}-${j}`,
+            group: 'foundation',
             type: 'screw',
             position: [sx, -screwLength / 2, sz],
             rotation: [0, 0, 0],
             size: [screwDiameter, screwLength, screwDiameter],
+            level: 0,
             floorId: floor.id,
           });
         }

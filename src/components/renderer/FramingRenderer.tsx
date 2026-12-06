@@ -29,16 +29,6 @@ export default function FramingRenderer() {
 
   const totalFloors = floors.length;
 
-  const getMemberLevel = (id: string): number => {
-    const wallFloorMatch = id.match(/floor-(\d+)/);
-    if (wallFloorMatch) return parseInt(wallFloorMatch[1]);
-    if (id.startsWith('floor-')) {
-      const floorMatch = id.match(/floor-.*?-(\d+)/);
-      if (floorMatch) return parseInt(floorMatch[1]);
-    }
-    return -1;
-  };
-
   const activeFloorLevel = viewMode === 'topDown'
     ? (currentFloorView === -1 ? 0 : currentFloorView)
     : currentFloorView;
@@ -48,7 +38,7 @@ export default function FramingRenderer() {
 
   // Filter: in solid mode, only render screws. In seeThrough and studsOnly, render all.
   const visibleMembers = seeThroughMode === 'solid'
-    ? framingMembers.filter(m => m.type === 'screw')
+    ? framingMembers.filter((m) => m.group === 'foundation')
     : framingMembers;
 
   if (visibleMembers.length === 0) return null;
@@ -56,8 +46,8 @@ export default function FramingRenderer() {
   return (
     <group>
       {visibleMembers.map((member) => {
-        const memberLevel = getMemberLevel(member.id);
-        const isRoofMember = member.type === 'rafter' || member.type === 'ridge' || member.id.includes('roof-');
+        const memberLevel = member.level ?? -1;
+        const isRoofMember = member.group === 'roof';
 
         // If top-down view, hide roof members
         if (viewMode === 'topDown' && isRoofMember) {
@@ -66,7 +56,7 @@ export default function FramingRenderer() {
 
         // In top-down view, we only show the active level (screws only on level 0)
         if (viewMode === 'topDown') {
-          if (member.type === 'screw') {
+          if (member.group === 'foundation') {
             if (activeFloorLevel !== 0) return null;
           } else {
             if (memberLevel !== activeFloorLevel) return null;
@@ -83,45 +73,30 @@ export default function FramingRenderer() {
         if (member.type === 'header') woodColor = '#b58a5c'; // structural header color
         if (member.type === 'rafter' || member.type === 'ridge') woodColor = '#cd853f'; // rafters color
         if (member.type === 'screw') woodColor = '#7f8c8d'; // steel gray for ground screws
-        
-        const wallMatch = member.id.match(/(floor-\d+-wall-(?:front|back|left|right))/);
-        const isSelected = selectedId && (
-          selectedId === member.id || 
-          (wallMatch && selectedId === wallMatch[1]) ||
-          (member.wallId && selectedId === member.wallId) ||
-          (member.id.includes('roof') && !member.id.includes('floor-roof') && selectedId === 'roof') ||
-          (() => {
-            const memberLevel = getMemberLevel(member.id);
-            if (memberLevel !== -1) {
-              const isFloorSelected = selectedId === (memberLevel === totalFloors ? 'floor-roof' : `floor-${memberLevel}`);
-              if (isFloorSelected) {
-                // Only highlight floor frame members, not wall members
-                return !member.id.startsWith('wall-');
-              }
-            }
-            return false;
-          })()
+
+        const selectionWallId =
+          member.group === 'wall' && member.wallId
+            ? member.wallId.startsWith('internal-')
+              ? member.wallId
+              : `${member.floorId}-${member.wallId}`
+            : null;
+        const isSelected = Boolean(selectedId) && (
+          selectedId === member.id ||
+          (selectionWallId !== null && selectedId === selectionWallId) ||
+          (isRoofMember && selectedId === 'roof') ||
+          (member.group === 'floor' && member.floorId === selectedId)
         );
         
         const memberColor = isSelected ? '#ff8c00' : woodColor;
 
         const handleClick = (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
-          if (member.wallId && member.wallId.startsWith('internal-')) {
-            selectObject(member.wallId, 'wall');
-          } else if (wallMatch) {
-            selectObject(wallMatch[1], 'wall');
-          } else if (member.id.includes('roof') && !member.id.includes('floor-roof')) {
+          if (selectionWallId) {
+            selectObject(selectionWallId, 'wall');
+          } else if (isRoofMember) {
             selectObject('roof', 'roof');
-          } else {
-            const memberLevel = getMemberLevel(member.id);
-            if (memberLevel !== -1) {
-              if (memberLevel === totalFloors) {
-                selectObject('floor-roof', 'floor');
-              } else {
-                selectObject(`floor-${memberLevel}`, 'floor');
-              }
-            }
+          } else if (member.group === 'floor' && member.floorId) {
+            selectObject(member.floorId, 'floor');
           }
         };
 

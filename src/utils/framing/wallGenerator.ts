@@ -16,6 +16,7 @@ import {
 } from '../wallGeometry';
 
 interface SingleWallFramingInput {
+  level: number;
   floorId: string;
   wallId: string;
   idPrefix?: string;
@@ -36,8 +37,10 @@ interface SingleWallFramingInput {
   wallBlocking: boolean;
 }
 
-function generateSingleWallFraming(input: SingleWallFramingInput, members: FramingMember[]): void {
+function generateSingleWallFraming(input: SingleWallFramingInput, outMembers: FramingMember[]): void {
+  const members: Omit<FramingMember, 'group' | 'level'>[] = [];
   const {
+    level,
     floorId,
     wallId,
     idPrefix = 'wall',
@@ -401,6 +404,10 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
       });
     }
   }
+
+  for (const m of members) {
+    outMembers.push({ ...m, group: 'wall', level });
+  }
 }
 
 /**
@@ -566,6 +573,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
         const roomWallHeight = Math.max(DEFAULT_LUMBER_THICKNESS * 2, floorHeight - joistHeight);
         generateSingleWallFraming(
           {
+            level: floor.level,
             floorId: floor.id,
             wallId: wall.id,
             start: wall.start,
@@ -599,6 +607,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           if (Math.max(wedgeHeightAt(frameStart), wedgeHeightAt(frameEnd)) >= DEFAULT_LUMBER_THICKNESS * 2) {
             generateSingleWallFraming(
               {
+                level: floor.level,
                 floorId: floor.id,
                 wallId: wall.id,
                 idPrefix: 'wall-parapet',
@@ -637,6 +646,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
 
         generateSingleWallFraming(
           {
+            level: floor.level,
             floorId: floor.id,
             wallId: wall.id,
             start: wall.start,
@@ -700,6 +710,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
 
       generateSingleWallFraming(
         {
+          level: floor.level,
           floorId: floor.id,
           wallId: wall.id,
           start: wall.start,

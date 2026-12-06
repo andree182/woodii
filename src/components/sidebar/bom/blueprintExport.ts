@@ -347,9 +347,7 @@ export function exportBlueprintToPrintWindow(
 
   const floorsHtml = storeFloors
     .map((floor) => {
-      const floorJoists = framing.filter(
-        (m) => m.floorId === floor.id && !m.wallId && (m.type === 'joist' || m.type === 'header') && !m.id.startsWith('roof-')
-      );
+      const floorJoists = framing.filter((m) => m.group === 'floor' && m.floorId === floor.id);
 
       let joistsTableHtml = '';
       if (floorJoists.length > 0) {
@@ -465,9 +463,9 @@ export function exportBlueprintToPrintWindow(
     })
     .join('');
 
-  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId && m.id.startsWith('roof-'));
+  const roofMembers = framing.filter((m) => m.group === 'roof');
   const roofFloorJoists = isRoofFloorEnabled(state.roof)
-    ? framing.filter((m) => m.floorId === 'floor-roof')
+    ? framing.filter((m) => m.group === 'floor' && m.floorId === 'floor-roof')
     : [];
   let roofFloorHtml = '';
   if (roofFloorJoists.length > 0) {

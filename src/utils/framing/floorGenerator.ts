@@ -3,13 +3,14 @@ import { FramingMember, getWallLayers } from '../framingEngine';
 import { getFloorBaseElevation, getFloorJoistHeightAtLevel, isRoofFloorEnabled } from '../wallGeometry';
 
 export function generateFloorJoists(state: ProjectState): FramingMember[] {
-  const members: FramingMember[] = [];
+  const allMembers: FramingMember[] = [];
   const { width, depth } = state.dimensions;
   const totalFloors = state.floors.length;
   const maxFloorLevel = isRoofFloorEnabled(state.roof) ? totalFloors : totalFloors - 1;
   const joistThickness = 0.04;
 
   for (let level = 0; level <= maxFloorLevel; level++) {
+    const members: Omit<FramingMember, 'group' | 'level'>[] = [];
     const floorY = getFloorBaseElevation(state.floors, level, state.dimensions, state.structuralConfig);
     const joistHeight = getFloorJoistHeightAtLevel(level, state.floors, state.roof, state.structuralConfig);
 
@@ -209,7 +210,11 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         });
       }
     }
+
+    for (const m of members) {
+      allMembers.push({ ...m, group: 'floor', level });
+    }
   }
 
-  return members;
+  return allMembers;
 }

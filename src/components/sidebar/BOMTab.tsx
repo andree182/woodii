@@ -207,14 +207,11 @@ export default function BOMTab() {
       total2x4Count: cnt2x4,
       total2x6Count: cnt2x6,
       getCutIdentifier: getId,
-      foundationList: groupFramingByCut(framing.filter((m) => m.type === 'screw'), getId),
-      floorList: groupFramingByCut(
-        framing.filter((m) => m.floorId && !m.wallId && (m.type === 'joist' || m.type === 'header')),
-        getId
-      ),
-      wallList: groupFramingByCut(framing.filter((m) => Boolean(m.wallId)), getId),
-      roofList: groupFramingByCut(framing.filter((m) => !m.floorId && !m.wallId && m.type !== 'screw'), getId),
-      screwCount: framing.filter((m) => m.type === 'screw').length,
+      foundationList: groupFramingByCut(framing.filter((m) => m.group === 'foundation'), getId),
+      floorList: groupFramingByCut(framing.filter((m) => m.group === 'floor'), getId),
+      wallList: groupFramingByCut(framing.filter((m) => m.group === 'wall'), getId),
+      roofList: groupFramingByCut(framing.filter((m) => m.group === 'roof'), getId),
+      screwCount: framing.filter((m) => m.group === 'foundation').length,
     };
   }, [framing]);
 
@@ -346,10 +343,8 @@ export default function BOMTab() {
             {bomViewMode === 'walls' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '4px' }}>
                 {floors.map((floor) => {
-                  const floorJoists = framing.filter(
-                    (m) => m.floorId === floor.id && !m.wallId && (m.type === 'joist' || m.type === 'header') && !m.id.startsWith('roof-')
-                  );
-                  const foundationScrews = framing.filter((m) => m.floorId === floor.id && m.type === 'screw');
+                  const floorJoists = framing.filter((m) => m.group === 'floor' && m.floorId === floor.id);
+                  const foundationScrews = framing.filter((m) => m.group === 'foundation' && m.floorId === floor.id);
 
                   return (
                     <div key={floor.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -535,9 +530,9 @@ export default function BOMTab() {
 
                 {/* Roof Framing & Roof Floor Frame */}
                 {(() => {
-                  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId && m.id.startsWith('roof-'));
+                  const roofMembers = framing.filter((m) => m.group === 'roof');
                   const roofFloorJoists = isRoofFloorEnabled(roof)
-                    ? framing.filter((m) => m.floorId === 'floor-roof')
+                    ? framing.filter((m) => m.group === 'floor' && m.floorId === 'floor-roof')
                     : [];
                   if (roofMembers.length === 0 && roofFloorJoists.length === 0) return null;
 

@@ -145,6 +145,7 @@ function buildMiteredDiagonal(
 
   return {
     id,
+    group: 'roof',
     type: 'joist',
     position: [posX, posY, z],
     rotation: [0, 0, angle],
@@ -506,7 +507,7 @@ export function computeShingleRows(
 }
 
 export function generateRoof(state: ProjectState): FramingMember[] {
-  const members: FramingMember[] = [];
+  const members: Omit<FramingMember, 'group'>[] = [];
   const { width, depth } = state.dimensions;
   const lumberThickness = RAFTER_THICKNESS;
 
@@ -967,5 +968,5 @@ export function generateRoof(state: ProjectState): FramingMember[] {
     }
   }
 
-  return members;
+  return members.map((m) => ({ ...m, group: 'roof' as const }));
 }
