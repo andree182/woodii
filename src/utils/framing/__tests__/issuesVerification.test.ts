@@ -8,7 +8,7 @@ import {
   generateRoof,
 } from '../roofGenerator';
 import { generateFloorJoists } from '../floorGenerator';
-import { calculateCoversBOM } from '../../coversCalculator';
+import { calculateCoversBOM, calculateOverlappedPieces } from '../../coversCalculator';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS, getTotalBuildingWallHeight } from '../../wallGeometry';
@@ -414,5 +414,119 @@ describe('Issues Verification Suite', () => {
       expect(leftFaceVertices).toBeGreaterThan(1);
       expect(rightFaceVertices).toBeGreaterThan(1);
     });
+  });
+
+  it('computes roof flashing pieces accurately with overlap joints for saddle and flat roofs', () => {
+    // Boundary verification: 4.0m edge with 2.0m strips needs 2 pieces at 0m overlap,
+    // but 3 pieces when 0.10m overlap is required (2 pieces only cover 3.90m).
+    expect(calculateOverlappedPieces(4.0, 2.0, 0).pieces).toBe(2);
+    expect(calculateOverlappedPieces(3.9, 2.0, 0.10).pieces).toBe(2);
+    expect(calculateOverlappedPieces(3.9, 2.0, 0.10).joints).toBe(1);
+    const fourWithOverlap = calculateOverlappedPieces(4.0, 2.0, 0.10);
+    expect(fourWithOverlap.pieces).toBe(3);
+    expect(fourWithOverlap.joints).toBe(2);
+    expect(fourWithOverlap.overlapMeters).toBeCloseTo(0.20, 4);
+
+    // Disabled by default -> all flashing totals zero
+    const disabledBom = calculateCoversBOM(makeState());
+    expect(disabledBom.flashing.material).toBe('none');
+    expect(disabledBom.flashing.totalPieces).toBe(0);
+    expect(disabledBom.totals.flashingPieces).toBe(0);
+
+    // Saddle roof with depth=3.5m, gableOverhang=0.25m -> roofDepth=4.0m per eave
+    const saddleState = makeState({
+      dimensions: { width: 4.0, depth: 3.5, heightPerFloor: 2.6 },
+    });
+    saddleState.roof = { ...saddleState.roof, type: 'saddle', inclination: 30, overhang: 0.3, gableOverhang: 0.25 };
+    saddleState.roofCovers = {
+      ...DEFAULT_ROOF_COVERS,
+      flashingMaterial: 'steel',
+      flashingPieceLength: 2.0,
+      flashingOverlap: 0.10,
+      flashingWidth: 0.12,
+    };
+
+    const saddleBom = calculateCoversBOM(saddleState);
+    // 2 eaves × 4.0m = 8.0m net -> 3 pieces per eave = 6 eave pieces
+    expect(saddleBom.flashing.eaveNetMeters).toBeCloseTo(8.0, 3);
+    expect(saddleBom.flashing.eavePieces).toBe(6);
+    // 4 gable slopes (each ~2.74m -> 2 pieces per slope = 8 gable pieces)
+    expect(saddleBom.flashing.gablePieces).toBe(8);
+    expect(saddleBom.flashing.totalPieces).toBe(14);
+    expect(saddleBom.flashing.overlapJoints).toBe(8);
+    expect(saddleBom.flashing.totalOverlapMeters).toBeCloseTo(0.80, 4);
+    expect(saddleBom.flashing.totalPurchasedMeters).toBeCloseTo(28.0, 3);
+    expect(saddleBom.totals.flashingPieces).toBe(14);
+
+    // Flat roof: 1 low eave drip edge (4.0m -> 3 pcs), 2 gable slopes + 1 high-edge cap
+    const flatState = makeState({
+      dimensions: { width: 4.0, depth: 3.5, heightPerFloor: 2.6 },
+    });
+    flatState.roof = { ...flatState.roof, type: 'flat', inclination: 10, overhang: 0.3, gableOverhang: 0.25 };
+    flatState.roofCovers = {
+      ...DEFAULT_ROOF_COVERS,
+      flashingMaterial: 'aluminum',
+      flashingPieceLength: 2.0,
+      flashingOverlap: 0.10,
+    };
+    const flatBom = calculateCoversBOM(flatState);
+    expect(flatBom.flashing.eaveNetMeters).toBeCloseTo(4.0, 3);
+    expect(flatBom.flashing.eavePieces).toBe(3);
+    expect(flatBom.flashing.gableNetMeters).toBeGreaterThan(4.0);
+    expect(flatBom.flashing.totalPieces).toBeGreaterThan(flatBom.flashing.eavePieces);
+  });
+
+  it('computes rain gutters, brackets, end caps, and downspouts for saddle (2 eaves) vs flat (1 low eave)', () => {
+    // Disabled -> zeroes
+    const disabledBom = calculateCoversBOM(makeState());
+    expect(disabledBom.gutters.gutterRuns).toBe(0);
+    expect(disabledBom.gutters.gutterSections).toBe(0);
+    expect(disabledBom.gutters.downspoutCount).toBe(0);
+
+    // Saddle roof: 2 gutter runs along roofDepth = 3.5m -> 2 sections of 3.0m per run = 4 sections total
+    const saddleState = makeState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },
+    });
+    saddleState.roof = { ...saddleState.roof, type: 'saddle', inclination: 30, overhang: 0.3, gableOverhang: 0.25 };
+    saddleState.roofCovers = {
+      ...DEFAULT_ROOF_COVERS,
+      gutterMaterial: 'steel',
+      gutterDiameter: 0.125,
+      gutterSectionLength: 3.0,
+      downspoutDiameter: 0.08,
+    };
+    const saddleBom = calculateCoversBOM(saddleState);
+    expect(saddleBom.gutters.gutterRuns).toBe(2);
+    expect(saddleBom.gutters.gutterMeters).toBeCloseTo(7.0, 3);
+    expect(saddleBom.gutters.gutterSections).toBe(4);
+    expect(saddleBom.gutters.gutterConnectors).toBe(2);
+    expect(saddleBom.gutters.endCaps).toBe(4);
+    expect(saddleBom.gutters.outlets).toBe(2);
+    expect(saddleBom.gutters.downspoutCount).toBe(2);
+    expect(saddleBom.gutters.gutterBrackets).toBe(2 * (Math.ceil(3.5 / 0.6) + 1));
+    expect(saddleBom.gutters.downspoutElbows).toBe(6); // 3 per downspout (2 swan-neck + 1 shoe)
+    expect(saddleBom.gutters.downspoutMeters).toBeGreaterThan(5.0);
+
+    // Taller wall height increases downspout pipe meters
+    const tallSaddleState = makeState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 3.6 },
+    });
+    tallSaddleState.roof = { ...saddleState.roof };
+    tallSaddleState.roofCovers = { ...saddleState.roofCovers };
+    const tallBom = calculateCoversBOM(tallSaddleState);
+    expect(tallBom.gutters.downspoutMeters - saddleBom.gutters.downspoutMeters).toBeCloseTo(2.0, 2);
+
+    // Flat roof: gutter only along low (right) eave -> 1 run, 2 end caps, 1 downspout
+    const flatState = makeState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },
+    });
+    flatState.roof = { ...flatState.roof, type: 'flat', inclination: 10, overhang: 0.3, gableOverhang: 0.25 };
+    flatState.roofCovers = { ...saddleState.roofCovers, gutterMaterial: 'pvc' };
+    const flatBom = calculateCoversBOM(flatState);
+    expect(flatBom.gutters.gutterRuns).toBe(1);
+    expect(flatBom.gutters.gutterMeters).toBeCloseTo(3.5, 3);
+    expect(flatBom.gutters.endCaps).toBe(2);
+    expect(flatBom.gutters.downspoutCount).toBe(1);
+    expect(flatBom.gutters.outlets).toBe(1);
   });
 });

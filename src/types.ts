@@ -143,6 +143,16 @@ export interface RoofCoversConfig {
   gableMaterial: 'wood_board' | 'none';
   gableThickness: number;
   gableHeight: number;
+
+  flashingMaterial?: 'none' | 'steel' | 'aluminum' | 'copper';
+  flashingPieceLength?: number;
+  flashingOverlap?: number;
+  flashingWidth?: number;
+
+  gutterMaterial?: 'none' | 'pvc' | 'steel' | 'aluminum' | 'copper';
+  gutterDiameter?: number;
+  gutterSectionLength?: number;
+  downspoutDiameter?: number;
 }
 
 export interface InsulationConfig {

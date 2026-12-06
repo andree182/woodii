@@ -18,7 +18,7 @@ export const JOIST_HEIGHT = DEFAULT_JOIST_HEIGHT;
 export const HEADER_THICKNESS = 0.14;
 export const DEFAULT_LUMBER_THICKNESS = 0.04;
 
-export const DEFAULT_ROOF_COVERS: RoofCoversConfig = {
+export const DEFAULT_ROOF_COVERS: Required<RoofCoversConfig> = {
   soffitMaterial: 'decking',
   soffitThickness: 0.015,
   soffitWidth: 0.12,
@@ -28,7 +28,22 @@ export const DEFAULT_ROOF_COVERS: RoofCoversConfig = {
   gableMaterial: 'wood_board',
   gableThickness: 0.02,
   gableHeight: 0.18,
+  flashingMaterial: 'none',
+  flashingPieceLength: 2.0,
+  flashingOverlap: 0.10,
+  flashingWidth: 0.12,
+  gutterMaterial: 'none',
+  gutterDiameter: 0.125,
+  gutterSectionLength: 3.0,
+  downspoutDiameter: 0.08,
 };
+
+export function resolveRoofCovers(roofCovers?: Partial<RoofCoversConfig> | null): Required<RoofCoversConfig> {
+  return {
+    ...DEFAULT_ROOF_COVERS,
+    ...(roofCovers || {}),
+  };
+}
 
 export const DEFAULT_INSULATION_CONFIG: InsulationConfig = {
   material: 'rockwool',
@@ -653,6 +668,34 @@ export function getInsulationLabel(material: string): string {
       return 'Wood Fiber Insulation Boards';
     case 'pir':
       return 'PIR Rigid Foam Boards';
+    default:
+      return 'None';
+  }
+}
+
+export function getFlashingMaterialLabel(material: string): string {
+  switch (material) {
+    case 'steel':
+      return 'Coated / Galvanized Steel';
+    case 'aluminum':
+      return 'Aluminum Sheet Metal';
+    case 'copper':
+      return 'Copper Sheet Metal';
+    default:
+      return 'None';
+  }
+}
+
+export function getGutterMaterialLabel(material: string): string {
+  switch (material) {
+    case 'pvc':
+      return 'PVC Rain Gutter System';
+    case 'steel':
+      return 'Coated / Galvanized Steel';
+    case 'aluminum':
+      return 'Aluminum Rain Gutter System';
+    case 'copper':
+      return 'Copper Rain Gutter System';
     default:
       return 'None';
   }

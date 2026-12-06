@@ -1,15 +1,16 @@
-import { InsulationConfig, ProjectState } from '../types';
+import { InsulationConfig, ProjectState, RoofCoversConfig } from '../types';
 import {
   DEFAULT_INSULATION_CONFIG,
-  DEFAULT_ROOF_COVERS,
   getFloorHeight,
   getFloorJoistHeightAtLevel,
   getFloorWallBaseHeight,
   getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
+  getTotalBuildingWallHeight,
   getWallDisplayTitle,
   getWallLength,
   isRoofFloorEnabled,
+  resolveRoofCovers,
 } from './wallGeometry';
 import { RAFTER_HEIGHT, getGableOverhang } from './framing/roofGenerator';
 
@@ -63,10 +64,47 @@ export interface InsulationBOM {
   totalVolumeM3: number;
 }
 
+export interface FlashingBOM {
+  material: NonNullable<RoofCoversConfig['flashingMaterial']>;
+  pieceLength: number;
+  overlap: number;
+  width: number;
+  eaveNetMeters: number;
+  eavePieces: number;
+  gableNetMeters: number;
+  gablePieces: number;
+  totalNetMeters: number;
+  totalOverlapMeters: number;
+  totalPurchasedMeters: number;
+  totalPieces: number;
+  overlapJoints: number;
+}
+
+export interface GuttersBOM {
+  material: NonNullable<RoofCoversConfig['gutterMaterial']>;
+  gutterDiameter: number;
+  gutterSectionLength: number;
+  downspoutDiameter: number;
+  gutterRuns: number;
+  gutterMeters: number;
+  gutterSections: number;
+  gutterConnectors: number;
+  gutterBrackets: number;
+  endCaps: number;
+  outlets: number;
+  downspoutCount: number;
+  downspoutMeters: number;
+  downspoutPieces: number;
+  downspoutElbows: number;
+  downspoutClamps: number;
+}
+
 export interface CoversBOM {
   roof: RoofCoversEstimation;
   walls: WallCoversEstimation[];
   insulation: InsulationBOM;
+  flashing: FlashingBOM;
+  gutters: GuttersBOM;
   totals: {
     externalCladdingMeters: number;
     externalCladdingPieces: number;
@@ -85,11 +123,41 @@ export interface CoversBOM {
     fasciaPieces: number;
     gableMeters: number;
     gablePieces: number;
+    flashingMeters: number;
+    flashingPieces: number;
+    gutterMeters: number;
+    gutterSections: number;
+    downspoutMeters: number;
+    downspoutPieces: number;
     insulationSheets: number;
     insulationPacks: number;
     insulationArea: number;
     insulationVolumeM3: number;
   };
+}
+
+/**
+ * Calculates how many pieces of length `pieceLength` are needed to cover a single continuous run
+ * of length `runLength` when consecutive pieces must overlap by `overlap`.
+ */
+export function calculateOverlappedPieces(
+  runLength: number,
+  pieceLength: number,
+  overlap: number
+): { pieces: number; joints: number; overlapMeters: number } {
+  if (runLength <= 1e-6) {
+    return { pieces: 0, joints: 0, overlapMeters: 0 };
+  }
+  const safePiece = Math.max(0.2, pieceLength);
+  const safeOverlap = Math.max(0, Math.min(overlap, safePiece * 0.5));
+  if (runLength <= safePiece + 1e-6) {
+    return { pieces: 1, joints: 0, overlapMeters: 0 };
+  }
+  const effectiveAdvance = safePiece - safeOverlap;
+  const extraPieces = Math.ceil((runLength - safePiece - 1e-6) / effectiveAdvance);
+  const pieces = 1 + extraPieces;
+  const joints = pieces - 1;
+  return { pieces, joints, overlapMeters: joints * safeOverlap };
 }
 
 export function calculateCoversBOM(state: ProjectState): CoversBOM {
@@ -353,7 +421,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let gableMeters = 0;
   let gablePieces = 0;
 
-  const roofCovers = state.roofCovers || DEFAULT_ROOF_COVERS;
+  const roofCovers = resolveRoofCovers(state.roofCovers);
 
   const boardStandardLength = 4.0; // standard board length: 4m
 
@@ -373,7 +441,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   // 2. Fascia (horizontal eaves board)
   if (roofCovers.fasciaMaterial !== 'none') {
     // 2 eave sides along the depth of the building + gable overhangs
-    fasciaMeters = 2 * (depth + gableOverhang * 2);
+    fasciaMeters = 2 * slopeDepth;
     fasciaPieces = Math.ceil(fasciaMeters / boardStandardLength);
   }
 
@@ -383,6 +451,144 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     gableMeters = 2 * slopeCount * slopeLength;
     gablePieces = Math.ceil(gableMeters / boardStandardLength);
   }
+
+  // 4. Roof Flashing (eave drip-edge + gable/rake edge flashing with overlap)
+  const flashingPieceLength = Math.max(0.5, roofCovers.flashingPieceLength || 2.0);
+  const flashingOverlap = Math.max(0, Math.min(roofCovers.flashingOverlap ?? 0.1, flashingPieceLength * 0.5));
+  const flashingWidth = Math.max(0.05, roofCovers.flashingWidth || 0.12);
+
+  let flashingEaveNetMeters = 0;
+  let flashingEavePieces = 0;
+  let flashingGableNetMeters = 0;
+  let flashingGablePieces = 0;
+  let flashingOverlapJoints = 0;
+  let flashingOverlapMeters = 0;
+
+  if (roofCovers.flashingMaterial !== 'none') {
+    // Eave drip-edge runs: both eaves on saddle roof; low (right) eave on flat roof
+    const eaveRuns = state.roof.type === 'flat' ? [slopeDepth] : [slopeDepth, slopeDepth];
+    // Rake / wind-edge flashing runs: 4 sloped gable edges on saddle; 2 sloped gable edges + 1 high-edge cap on flat
+    const gableRuns =
+      state.roof.type === 'flat'
+        ? [slopeLength, slopeLength, slopeDepth]
+        : [slopeLength, slopeLength, slopeLength, slopeLength];
+
+    for (const run of eaveRuns) {
+      flashingEaveNetMeters += run;
+      const calc = calculateOverlappedPieces(run, flashingPieceLength, flashingOverlap);
+      flashingEavePieces += calc.pieces;
+      flashingOverlapJoints += calc.joints;
+      flashingOverlapMeters += calc.overlapMeters;
+    }
+
+    for (const run of gableRuns) {
+      flashingGableNetMeters += run;
+      const calc = calculateOverlappedPieces(run, flashingPieceLength, flashingOverlap);
+      flashingGablePieces += calc.pieces;
+      flashingOverlapJoints += calc.joints;
+      flashingOverlapMeters += calc.overlapMeters;
+    }
+  }
+
+  const flashingTotalPieces = flashingEavePieces + flashingGablePieces;
+  const flashingTotalNetMeters = flashingEaveNetMeters + flashingGableNetMeters;
+  const flashingTotalPurchasedMeters = flashingTotalPieces * flashingPieceLength;
+
+  const flashingBOM: FlashingBOM = {
+    material: roofCovers.flashingMaterial,
+    pieceLength: flashingPieceLength,
+    overlap: flashingOverlap,
+    width: flashingWidth,
+    eaveNetMeters: flashingEaveNetMeters,
+    eavePieces: flashingEavePieces,
+    gableNetMeters: flashingGableNetMeters,
+    gablePieces: flashingGablePieces,
+    totalNetMeters: flashingTotalNetMeters,
+    totalOverlapMeters: flashingOverlapMeters,
+    totalPurchasedMeters: flashingTotalPurchasedMeters,
+    totalPieces: flashingTotalPieces,
+    overlapJoints: flashingOverlapJoints,
+  };
+
+  // 5. Rain Gutters & Downspouts
+  const gutterDiameter = Math.max(0.08, roofCovers.gutterDiameter || 0.125);
+  const gutterSectionLength = Math.max(1.0, roofCovers.gutterSectionLength || 3.0);
+  const downspoutDiameter = Math.max(0.05, roofCovers.downspoutDiameter || 0.08);
+  const gutterRuns = roofCovers.gutterMaterial !== 'none' ? (state.roof.type === 'flat' ? 1 : 2) : 0;
+
+  let gutterMeters = 0;
+  let gutterSections = 0;
+  let gutterConnectors = 0;
+  let gutterBrackets = 0;
+  let endCaps = 0;
+  let outlets = 0;
+  let downspoutCount = 0;
+  let downspoutMeters = 0;
+  let downspoutPieces = 0;
+  let downspoutElbows = 0;
+  let downspoutClamps = 0;
+
+  if (gutterRuns > 0) {
+    const sectionsPerRun = Math.max(1, Math.ceil((slopeDepth - 1e-6) / gutterSectionLength));
+    const bracketsPerRun = Math.max(2, Math.ceil(slopeDepth / 0.6) + 1);
+
+    gutterMeters = gutterRuns * slopeDepth;
+    gutterSections = gutterRuns * sectionsPerRun;
+    gutterConnectors = gutterRuns * Math.max(0, sectionsPerRun - 1);
+    gutterBrackets = gutterRuns * bracketsPerRun;
+    endCaps = gutterRuns * 2;
+    outlets = gutterRuns;
+    downspoutCount = gutterRuns;
+
+    const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
+    const sheetT = state.topCover.sheetingMaterial !== 'none' ? (state.topCover.sheetingThickness || 0.015) : 0;
+    const roofLayerHeight = RAFTER_HEIGHT + sheetT;
+    const fasciaT = roofCovers.fasciaMaterial !== 'none' ? roofCovers.fasciaThickness : 0;
+
+    // Exact world Y of the eave roof surface at the gutter edge
+    let yTopEave: number;
+    if (state.roof.type === 'flat') {
+      const posY =
+        topElevation +
+        (width / 2 + wallThickness / 2) * Math.tan(angleRad) +
+        (slopeLength / 2) * Math.sin(angleRad);
+      yTopEave = posY - slopeLength * Math.sin(angleRad) + roofLayerHeight / Math.cos(angleRad);
+    } else {
+      yTopEave = topElevation - eaveOverhang * Math.tan(angleRad) + roofLayerHeight / Math.cos(angleRad);
+    }
+
+    const gutterBottomY = Math.max(0.5, yTopEave - 0.04 - gutterDiameter);
+    const verticalRun = Math.max(0.5, gutterBottomY - 0.15);
+    const horizontalOffset = Math.max(0, eaveOverhang + fasciaT + gutterDiameter / 2);
+    // 45-degree angled swan-neck offset from gutter outlet back to the outer wall face
+    const swanNeckRun = horizontalOffset > 0.03 ? horizontalOffset * Math.SQRT2 : 0;
+    const perDownspoutLength = verticalRun + swanNeckRun;
+
+    downspoutMeters = downspoutCount * perDownspoutLength;
+    downspoutPieces = downspoutCount * Math.max(1, Math.ceil((perDownspoutLength - 1e-6) / gutterSectionLength));
+    // 2 elbows for overhang return swan-neck + 1 bottom discharge shoe (or 1 bottom shoe if flush)
+    downspoutElbows = downspoutCount * (horizontalOffset > 0.05 ? 3 : 1);
+    downspoutClamps = downspoutCount * Math.max(2, Math.ceil(verticalRun / 1.5) + 1);
+  }
+
+  const guttersBOM: GuttersBOM = {
+    material: roofCovers.gutterMaterial,
+    gutterDiameter,
+    gutterSectionLength,
+    downspoutDiameter,
+    gutterRuns,
+    gutterMeters,
+    gutterSections,
+    gutterConnectors,
+    gutterBrackets,
+    endCaps,
+    outlets,
+    downspoutCount,
+    downspoutMeters,
+    downspoutPieces,
+    downspoutElbows,
+    downspoutClamps,
+  };
 
   // ----------------------------------------------------
   // 3. INSULATION CALCULATIONS (Rockwool / Wool / Boards)
@@ -467,6 +673,8 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     roof: roofEstimation,
     walls: wallEstimations,
     insulation: insulationBOM,
+    flashing: flashingBOM,
+    gutters: guttersBOM,
     totals: {
       externalCladdingMeters: totalExtCladdingMeters,
       externalCladdingPieces: totalExtCladdingPieces,
@@ -485,6 +693,12 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
       fasciaPieces,
       gableMeters,
       gablePieces,
+      flashingMeters: flashingTotalPurchasedMeters,
+      flashingPieces: flashingTotalPieces,
+      gutterMeters,
+      gutterSections,
+      downspoutMeters,
+      downspoutPieces,
       insulationSheets: totalInsSheets,
       insulationPacks: totalInsPacks,
       insulationArea: totalInsArea,
