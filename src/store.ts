@@ -300,6 +300,8 @@ const INITIAL_PROJECT_STATE = {
     type: 'saddle' as const,
     inclination: 25,
     overhang: 0.3,
+    gableOverhang: 0.3,
+    collarTieHeight: 0.6,
     thickness: 0.2,
     constructionWidth: 0.1,
   },

@@ -12,8 +12,10 @@ export default function FramingRenderer() {
   const getMemberLevel = (id: string): number => {
     const wallFloorMatch = id.match(/floor-(\d+)/);
     if (wallFloorMatch) return parseInt(wallFloorMatch[1]);
-    const floorMatch = id.match(/floor-(?:rim-front-|rim-back-|header-front-|header-back-|joist-)?(\d+)/);
-    if (floorMatch) return parseInt(floorMatch[1]);
+    if (id.startsWith('floor-')) {
+      const floorMatch = id.match(/floor-.*?-(\d+)/);
+      if (floorMatch) return parseInt(floorMatch[1]);
+    }
     return -1;
   };
 

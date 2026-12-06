@@ -54,7 +54,9 @@ export interface Floor {
 export interface RoofConfig {
   type: 'saddle' | 'flat';
   inclination: number; // in degrees
-  overhang: number;    // overhang past the walls in meters
+  overhang: number;    // eave overhang past left/right walls in meters (X axis)
+  gableOverhang?: number; // gable overhang past front/back walls in meters (Z axis)
+  collarTieHeight?: number; // vertical height of saddle roof collar ties above wall top plate in meters
   thickness: number;   // thickness of roof layers in meters
   constructionWidth: number; // beam width (e.g. 0.1m)
   roofOpening?: {
@@ -131,6 +133,17 @@ export interface RoofCoversConfig {
   gableHeight: number;
 }
 
+export interface InsulationConfig {
+  material: 'rockwool' | 'glasswool' | 'wood_fiber' | 'pir' | 'none';
+  sheetWidth: number;      // in meters (e.g. 0.60m)
+  sheetLength: number;     // in meters (e.g. 1.00m)
+  sheetsPerPack: number;   // sheets per package (e.g. 6)
+  insulateWalls: boolean;
+  insulateFloor: boolean;
+  insulateRoof: boolean;
+  insulatePartitions: boolean;
+}
+
 export interface ProjectState {
   buildingType: BuildingType;
   dimensions: Dimensions;
@@ -143,6 +156,7 @@ export interface ProjectState {
   topCover: TopCoverConfig;
   wallCovers: WallCoversConfig;
   roofCovers: RoofCoversConfig;
+  insulation?: InsulationConfig;
   uiState: UIState;
 }
 

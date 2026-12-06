@@ -269,7 +269,7 @@ export function exportBlueprintToPrintWindow(
   const floorsHtml = storeFloors
     .map((floor) => {
       const floorJoists = framing.filter(
-        (m) => m.floorId === floor.id && m.type === 'joist' && !m.id.startsWith('roof-')
+        (m) => m.floorId === floor.id && !m.wallId && (m.type === 'joist' || m.type === 'header') && !m.id.startsWith('roof-')
       );
 
       let joistsTableHtml = '';
@@ -277,7 +277,15 @@ export function exportBlueprintToPrintWindow(
         const groups: Record<string, { nominal: string; length: number; count: number }> = {};
         floorJoists.forEach((j) => {
           const len = Math.max(j.size[0], j.size[1], j.size[2]);
-          const nominal = j.id.includes('rim') ? 'Rim Joist' : 'Floor Joist';
+          const nominal = j.id.includes('rim')
+            ? 'Rim Joist'
+            : j.id.includes('trimmer')
+              ? 'Opening Trimmer'
+              : j.id.includes('header')
+                ? 'Stair Header'
+                : j.id.includes('blocking')
+                  ? 'Floor Blocking'
+                  : 'Floor Joist';
           const key = `${nominal}-${len.toFixed(2)}`;
           if (!groups[key]) groups[key] = { nominal, length: len, count: 0 };
           groups[key].count++;

@@ -6,6 +6,7 @@ import {
   getWallDisplayTitle,
   getWallLength,
 } from './wallGeometry';
+import { getGableOverhang } from './framing/roofGenerator';
 
 export interface RoofCoversEstimation {
   roofArea: number;
@@ -68,19 +69,21 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   // ----------------------------------------------------
   // 1. ROOF SURFACE CALCULATIONS
   // ----------------------------------------------------
+  const eaveOverhang = state.roof.overhang;
+  const gableOverhang = getGableOverhang(state.roof);
   let roofArea = 0;
   let slopeLength = 0;
-  const slopeDepth = depth + state.roof.overhang * 2;
+  const slopeDepth = depth + gableOverhang * 2;
   let slopeCount = 1;
 
   if (state.roof.type === 'flat') {
-    slopeLength = (width + wallThickness) / Math.cos(angleRad) + state.roof.overhang * 2;
+    slopeLength = (width + wallThickness) / Math.cos(angleRad) + eaveOverhang * 2;
     roofArea = slopeLength * slopeDepth;
     slopeCount = 1;
   } else {
     // saddle roof
     const halfGableWidth = width / 2 + wallThickness * 0.5;
-    const halfRoofWidth = halfGableWidth + state.roof.overhang;
+    const halfRoofWidth = halfGableWidth + eaveOverhang;
     slopeLength = halfRoofWidth / Math.cos(angleRad);
     roofArea = 2 * slopeLength * slopeDepth;
     slopeCount = 2;
@@ -310,10 +313,10 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
 
   // 1. Soffit (overhang bottom lining)
   if (roofCovers.soffitMaterial !== 'none') {
-    // Eaves overhang soffit area (Z-axis left/right sides)
-    const eavesSoffitArea = 2 * state.roof.overhang * depth;
-    // Gable ends overhang soffit area (4 sloped sides)
-    const gableSoffitArea = 4 * state.roof.overhang * slopeLength;
+    // Eaves overhang soffit area (X-axis left/right sides)
+    const eavesSoffitArea = 2 * eaveOverhang * depth;
+    // Gable ends overhang soffit area (2 ends × slopeCount sloped sides)
+    const gableSoffitArea = 2 * slopeCount * gableOverhang * slopeLength;
     const totalSoffitArea = eavesSoffitArea + gableSoffitArea;
     const boardWidth = roofCovers.soffitWidth || 0.12;
     
@@ -323,15 +326,15 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
 
   // 2. Fascia (horizontal eaves board)
   if (roofCovers.fasciaMaterial !== 'none') {
-    // 2 eave sides along the depth of the building + overhangs
-    fasciaMeters = 2 * (depth + state.roof.overhang * 2);
+    // 2 eave sides along the depth of the building + gable overhangs
+    fasciaMeters = 2 * (depth + gableOverhang * 2);
     fasciaPieces = Math.ceil(fasciaMeters / boardStandardLength);
   }
 
   // 3. Gable Board (slanted wind board on gable ends)
   if (roofCovers.gableMaterial !== 'none') {
-    // 4 slanted pitch lines
-    gableMeters = 4 * slopeLength;
+    // 2 gable ends × slopeCount pitch lines
+    gableMeters = 2 * slopeCount * slopeLength;
     gablePieces = Math.ceil(gableMeters / boardStandardLength);
   }
 

@@ -1,6 +1,11 @@
 import { useProjectStore } from '../../store';
 import { InternalWall, RoofConfig, RoofCoversConfig, SubObject, TopCoverConfig, Wall } from '../../types';
 import { clampOpeningRect, getWallLength } from '../../utils/wallGeometry';
+import {
+  DEFAULT_COLLAR_TIE_HEIGHT,
+  computeCollarTieSpec,
+  getGableOverhang,
+} from '../../utils/framing/roofGenerator';
 
 export default function SelectionTab() {
   const {
@@ -391,7 +396,8 @@ export default function SelectionTab() {
               <div style={{ fontSize: '12px', color: '#aaa', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div>Roof Type: <strong style={{ color: '#fff' }}>{roof.type}</strong></div>
                 <div>Inclination: <strong style={{ color: '#fff' }}>{roof.inclination}°</strong></div>
-                <div>Overhang: <strong style={{ color: '#fff' }}>{roof.overhang}m</strong></div>
+                <div>Eave Overhang: <strong style={{ color: '#fff' }}>{roof.overhang}m</strong></div>
+                <div>Gable Overhang: <strong style={{ color: '#fff' }}>{getGableOverhang(roof)}m</strong></div>
                 <div>Thickness: <strong style={{ color: '#fff' }}>{roof.thickness}m</strong></div>
               </div>
             )}
@@ -683,14 +689,14 @@ export default function SelectionTab() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Overhang (m)</label>
+                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Eave Overhang (m)</label>
                 <input
                   type="number"
                   step="0.05"
                   min="0"
                   max="1.0"
                   value={roof.overhang}
-                  onChange={(e) => handleRoofChange('overhang', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => handleRoofChange('overhang', Math.max(0, parseFloat(e.target.value) || 0))}
                   style={{
                     width: '100%',
                     padding: '8px',
@@ -703,14 +709,14 @@ export default function SelectionTab() {
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Thickness (m)</label>
+                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Gable Overhang (m)</label>
                 <input
                   type="number"
                   step="0.05"
-                  min="0.05"
-                  max="0.5"
-                  value={roof.thickness}
-                  onChange={(e) => handleRoofChange('thickness', parseFloat(e.target.value) || 0)}
+                  min="0"
+                  max="1.0"
+                  value={getGableOverhang(roof)}
+                  onChange={(e) => handleRoofChange('gableOverhang', Math.max(0, parseFloat(e.target.value) || 0))}
                   style={{
                     width: '100%',
                     padding: '8px',
@@ -722,6 +728,67 @@ export default function SelectionTab() {
                   }}
                 />
               </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: roof.type === 'saddle' ? '1fr 1fr' : '1fr', gap: '8px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Thickness (m)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.05"
+                  max="0.5"
+                  value={roof.thickness}
+                  onChange={(e) => handleRoofChange('thickness', parseFloat(e.target.value) || 0.05)}
+                  style={{
+                    width: '100%',
+                    padding: '8px',
+                    backgroundColor: '#1a1a1a',
+                    border: '1px solid #444',
+                    borderRadius: '6px',
+                    color: '#e0e0e0',
+                    fontSize: '12px'
+                  }}
+                />
+              </div>
+              {roof.type === 'saddle' && (() => {
+                const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
+                const halfGableWidth = dimensions.width / 2 + wallThickness * 0.5;
+                const angleRad = (roof.inclination * Math.PI) / 180;
+                const spec = computeCollarTieSpec(
+                  halfGableWidth,
+                  angleRad,
+                  roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT
+                );
+                const maxH = spec ? Number(spec.maxValidHeight.toFixed(2)) : 0;
+                return (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>
+                      Collar Tie H (m){spec ? ` (max ${maxH})` : ' (pitch too low)'}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.05"
+                      min="0.05"
+                      max={spec ? maxH : 2.0}
+                      disabled={!spec}
+                      value={roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT}
+                      onChange={(e) =>
+                        handleRoofChange('collarTieHeight', Math.max(0.05, parseFloat(e.target.value) || 0.05))
+                      }
+                      style={{
+                        width: '100%',
+                        padding: '8px',
+                        backgroundColor: '#1a1a1a',
+                        border: '1px solid #444',
+                        borderRadius: '6px',
+                        color: '#e0e0e0',
+                        fontSize: '12px',
+                        opacity: spec ? 1 : 0.5,
+                      }}
+                    />
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Top Cover Material & Dimensions */}

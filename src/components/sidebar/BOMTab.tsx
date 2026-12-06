@@ -152,7 +152,7 @@ export default function BOMTab() {
     getCutIdentifier
   );
   const floorList = groupFramingByCut(
-    framing.filter((m) => m.floorId && !m.wallId && m.type === 'joist'),
+    framing.filter((m) => m.floorId && !m.wallId && (m.type === 'joist' || m.type === 'header')),
     getCutIdentifier
   );
   const wallList = groupFramingByCut(
@@ -294,7 +294,7 @@ export default function BOMTab() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '4px' }}>
                 {floors.map((floor) => {
                   const floorJoists = framing.filter(
-                    (m) => m.floorId === floor.id && m.type === 'joist' && !m.id.startsWith('roof-')
+                    (m) => m.floorId === floor.id && !m.wallId && (m.type === 'joist' || m.type === 'header') && !m.id.startsWith('roof-')
                   );
                   const foundationScrews = framing.filter((m) => m.floorId === floor.id && m.type === 'screw');
 

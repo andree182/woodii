@@ -2,6 +2,11 @@ import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
 import { DEFAULT_ROOF_COVERS } from '../../utils/wallGeometry';
+import {
+  SHINGLE_THICKNESS,
+  computeShingleRows,
+  getGableOverhang,
+} from '../../utils/framing/roofGenerator';
 
 export default function RoofRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
@@ -20,19 +25,20 @@ export default function RoofRenderer() {
 
   if (uiState.seeThroughMode === 'studsOnly') return null;
 
-  const { overhang, inclination, thickness, type } = roof;
+  const { overhang: eaveOverhang, inclination, thickness, type } = roof;
+  const gableOverhang = getGableOverhang(roof);
   const angleRad = (inclination * Math.PI) / 180;
   const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;
-  const roofDepth = depth + overhang * 2 + gableThickness * 2;
+  const roofDepth = depth + gableOverhang * 2 + gableThickness * 2;
 
   // Slope Geometry details
   let slopeLength = 0;
   const halfGableWidth = width / 2 + wallThickness * 0.5;
-  const halfRoofWidth = halfGableWidth + overhang;
+  const halfRoofWidth = halfGableWidth + eaveOverhang;
 
   if (type === 'flat') {
-    slopeLength = (width + wallThickness) / Math.cos(angleRad) + overhang * 2;
+    slopeLength = (width + wallThickness) / Math.cos(angleRad) + eaveOverhang * 2;
   } else {
     slopeLength = halfRoofWidth / Math.cos(angleRad);
   }
@@ -73,6 +79,8 @@ export default function RoofRenderer() {
     const sheetT = topCover.sheetingThickness || 0.015;
     const gap = 0.003;
 
+    // Align OSB sheathing flush with the top face of the plumb-cut rafters (y = 0.14)
+    const xStartOffset = -0.14 * Math.tan(angleRad);
     const numRows = Math.ceil(slopeL / (sheetH + gap));
     const panels: React.ReactNode[] = [];
 
@@ -94,7 +102,7 @@ export default function RoofRenderer() {
           panels.push(
             <mesh
               key={`sheathing-${r}-${panelIdx}`}
-              position={[px + ph / 2, 0.14 + sheetT / 2, (zStart + zEnd) / 2]}
+              position={[xStartOffset + px + ph / 2, 0.14 + sheetT / 2, (zStart + zEnd) / 2]}
             >
               <boxGeometry args={[ph, sheetT, pw]} />
               <meshStandardMaterial color="#bfa37a" roughness={0.8} />
@@ -108,46 +116,48 @@ export default function RoofRenderer() {
     return <group>{panels}</group>;
   };
 
-  // Helper: Renders repeating shingles/tiles with overlapping slope tilt
+  // Helper: Renders repeating shingles/tiles with plumb-cut aligned ridge & eave bounds
   const renderShinglesSlope = (slopeW: number, slopeL: number) => {
     const sW = topCover.width;
     const sH = topCover.height;
     const expW = topCover.visibleWidth || sW;
     const expH = topCover.visibleHeight || sH;
 
-    const numRows = Math.ceil(slopeL / expH);
     const numCols = Math.ceil(slopeW / expW);
     const shingles: React.ReactNode[] = [];
 
     const color = topCover.material === 'shingles' ? '#3e3e3e' : (topCover.material === 'tiles' ? '#b24a2c' : '#7f8c8d');
     const sheetT = topCover.sheetingMaterial !== 'none' ? topCover.sheetingThickness : 0;
     const baseHeight = mode === 'sheathing' ? (0.14 + sheetT) : (0.14 + thickness);
-    const yOffset = baseHeight + 0.0025; // sit exactly on top of the base (rafters+sheathing or solid block)
 
-    for (let r = 0; r < numRows; r++) {
-      const rx = slopeL - r * expH - expH / 2; // start from eave going up to ridge
-      const tiltAngle = topCover.material === 'plates' ? 0 : -0.04; // slant shingle to simulate overlap
+    const rows = computeShingleRows(
+      slopeL,
+      baseHeight,
+      angleRad,
+      sH,
+      expH,
+      topCover.material === 'plates'
+    );
 
+    for (const row of rows) {
       for (let c = 0; c < numCols; c++) {
-        // Start and end positions of this column along Z (building depth)
         const zStart = -slopeW / 2 + c * expW;
         const zEnd = Math.min(slopeW / 2, zStart + expW);
         const wZ = zEnd - zStart;
 
-        // Skip if width is too small (e.g. less than 1cm)
         if (wZ <= 0.01) continue;
 
         const rz = zStart + wZ / 2;
 
         shingles.push(
           <mesh
-            key={`shingle-${r}-${c}`}
-            position={[rx, yOffset + r * 0.002, rz]}
-            rotation={[0, 0, tiltAngle]}
+            key={`shingle-${row.rowIndex}-${c}`}
+            position={[row.centerX, row.centerY, rz]}
+            rotation={[0, 0, row.tiltAngle]}
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[sH, 0.005, wZ - 0.002]} />
+            <boxGeometry args={[row.lengthAlongSlope, SHINGLE_THICKNESS, wZ - 0.002]} />
             <meshStandardMaterial color={color} roughness={0.6} metalness={topCover.material === 'plates' ? 0.8 : 0.1} />
           </mesh>
         );
@@ -200,11 +210,14 @@ export default function RoofRenderer() {
         {mode === 'sheathing' ? (
           <>
             {/* 1. Rafter Soffit (Bottom Cover) */}
-            {roofCovers.soffitMaterial !== 'none' && (
-              <group position={[slopeLength - overhang, 0, 0]}>
-                {renderSoffit(roofDepth - gableThickness * 2, overhang)}
-              </group>
-            )}
+            {roofCovers.soffitMaterial !== 'none' && eaveOverhang > 0.01 && (() => {
+              const eaveSlopeLen = Math.min(slopeLength, eaveOverhang / Math.cos(angleRad));
+              return (
+                <group position={[slopeLength - eaveSlopeLen, 0, 0]}>
+                  {renderSoffit(roofDepth - gableThickness * 2, eaveSlopeLen)}
+                </group>
+              );
+            })()}
 
             {/* 2. Roof Sheathing */}
             {renderSheathingSlope(roofDepth - gableThickness * 2, slopeLength)}
@@ -303,7 +316,7 @@ export default function RoofRenderer() {
       return shape;
     };
 
-    const Y_rafter_top_eave = topElevation - overhang * Math.tan(angleRad) + 0.14 / Math.cos(angleRad);
+    const Y_rafter_top_eave = topElevation - eaveOverhang * Math.tan(angleRad) + 0.14 / Math.cos(angleRad);
 
     return (
       <group

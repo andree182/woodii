@@ -6,11 +6,11 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
   const { width, depth, heightPerFloor } = state.dimensions;
   const totalFloors = state.floors.length;
   const joistThickness = 0.04;
+  const joistHeight = 0.14; // 2x6 floor joists
 
   for (let level = 0; level <= totalFloors; level++) {
     const floorY = level * heightPerFloor;
-    const joistHeight = 0.14; // 2x6 floor joists
-    
+
     // Find the floor at this level (or the top-most floor if level = totalFloors)
     const floor = state.floors.find(f => f.level === level) || state.floors[state.floors.length - 1];
     if (!floor) continue;
@@ -20,18 +20,23 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
     const outerW = width + T_total - 2 * outer;
     const outerD = depth + T_total - 2 * outer;
 
+    const zRimFrontInner = outerD / 2 - joistThickness;
+    const zRimBackInner = -outerD / 2 + joistThickness;
+    const fullJoistSpan = outerD - joistThickness * 2;
+    const centerY = floorY - joistHeight / 2;
+
     // Front and Back Rim Joists
     members.push({
       id: `floor-rim-front-${level}`,
       type: 'joist',
-      position: [0, floorY - joistHeight / 2, outerD / 2 - joistThickness / 2],
+      position: [0, centerY, outerD / 2 - joistThickness / 2],
       rotation: [0, 0, 0],
       size: [outerW, joistHeight, joistThickness],
     });
     members.push({
       id: `floor-rim-back-${level}`,
       type: 'joist',
-      position: [0, floorY - joistHeight / 2, -outerD / 2 + joistThickness / 2],
+      position: [0, centerY, -outerD / 2 + joistThickness / 2],
       rotation: [0, 0, 0],
       size: [outerW, joistHeight, joistThickness],
     });
@@ -39,7 +44,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
     // Regular floor joists running along Z (depth)
     const joistSpacing = 0.4; // 40cm spacing
     const halfWidth = outerW / 2;
-    
+
     // Space the joists symmetrically and flush with the outer left and right faces of the floor slab
     const spacingWidth = outerW - joistThickness;
     const numSpaces = Math.max(1, Math.ceil(spacingWidth / joistSpacing));
@@ -48,102 +53,149 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
 
     const opening = level === totalFloors ? state.roof.roofOpening : floor.floorOpening;
 
+    // Opening framing bounds (trimmers on left/right, headers on front/back)
+    const xLeft = opening ? opening.x - opening.width / 2 : 0;
+    const xRight = opening ? opening.x + opening.width / 2 : 0;
+    const zBack = opening ? opening.z - opening.depth / 2 : 0;
+    const zFront = opening ? opening.z + opening.depth / 2 : 0;
+
+    const leftTrimmerX = xLeft - joistThickness / 2;
+    const rightTrimmerX = xRight + joistThickness / 2;
+    const zHeaderFront = Math.min(zRimFrontInner - joistThickness / 2, zFront + joistThickness / 2);
+    const zHeaderBack = Math.max(zRimBackInner + joistThickness / 2, zBack - joistThickness / 2);
+
+    const blockingJoistXs: number[] = [];
+
     for (let i = 0; i < joistCount; i++) {
       const joistX = -halfWidth + joistThickness / 2 + i * actualSpacing;
+      const isOuterEdge = i === 0 || i === joistCount - 1;
 
-      // Check if this joist intersects with the floor opening (stairwell)
-      if (opening && joistX > (opening.x - opening.width / 2 - 0.02) && joistX < (opening.x + opening.width / 2 + 0.02)) {
-        // Cut the joist: render front and back segments
-        const zStartOpening = opening.z - opening.depth / 2;
-        const zEndOpening = opening.z + opening.depth / 2;
-
-        // Front segment
-        const frontLength = (outerD / 2 - joistThickness) - zEndOpening;
-        if (frontLength > 0.1) {
-          members.push({
-            id: `floor-joist-${level}-${i}-front`,
-            type: 'joist',
-            position: [joistX, floorY - joistHeight / 2, zEndOpening + frontLength / 2],
-            rotation: [0, 0, 0],
-            size: [joistThickness, joistHeight, frontLength],
-          });
+      if (opening) {
+        const overlapsTrimmer =
+          !isOuterEdge &&
+          (Math.abs(joistX - leftTrimmerX) < joistThickness - 0.001 ||
+            Math.abs(joistX - rightTrimmerX) < joistThickness - 0.001);
+        if (overlapsTrimmer) {
+          continue;
         }
 
-        // Back segment
-        const backLength = zStartOpening - (-outerD / 2 + joistThickness);
-        if (backLength > 0.1) {
-          members.push({
-            id: `floor-joist-${level}-${i}-back`,
-            type: 'joist',
-            position: [joistX, floorY - joistHeight / 2, -outerD / 2 + joistThickness + backLength / 2],
-            rotation: [0, 0, 0],
-            size: [joistThickness, joistHeight, backLength],
-          });
+        const insideOpeningX =
+          joistX > leftTrimmerX + joistThickness / 2 + 0.001 &&
+          joistX < rightTrimmerX - joistThickness / 2 - 0.001;
+
+        if (insideOpeningX) {
+          // Tail joists: cut flush at the outer faces of front and back headers
+          const frontStart = zHeaderFront + joistThickness / 2;
+          const frontLength = zRimFrontInner - frontStart;
+          if (frontLength > 0.02) {
+            members.push({
+              id: `floor-joist-${level}-${i}-front`,
+              type: 'joist',
+              position: [joistX, centerY, frontStart + frontLength / 2],
+              rotation: [0, 0, 0],
+              size: [joistThickness, joistHeight, frontLength],
+            });
+          }
+
+          const backEnd = zHeaderBack - joistThickness / 2;
+          const backLength = backEnd - zRimBackInner;
+          if (backLength > 0.02) {
+            members.push({
+              id: `floor-joist-${level}-${i}-back`,
+              type: 'joist',
+              position: [joistX, centerY, zRimBackInner + backLength / 2],
+              rotation: [0, 0, 0],
+              size: [joistThickness, joistHeight, backLength],
+            });
+          }
+          continue;
         }
-      } else {
-        // Regular uncut joist
-        members.push({
-          id: `floor-joist-${level}-${i}`,
-          type: 'joist',
-          position: [joistX, floorY - joistHeight / 2, 0],
-          rotation: [0, 0, 0],
-          size: [joistThickness, joistHeight, outerD - joistThickness * 2],
-        });
       }
+
+      // Regular uncut joist
+      blockingJoistXs.push(joistX);
+      members.push({
+        id: `floor-joist-${level}-${i}`,
+        type: 'joist',
+        position: [joistX, centerY, 0],
+        rotation: [0, 0, 0],
+        size: [joistThickness, joistHeight, fullJoistSpan],
+      });
+    }
+
+    // Complete 4-sided Floor Opening Frame: Left/Right Trimmer Joists + Front/Back Headers
+    if (opening) {
+      // Left Trimmer Joist (connects front & back rim joists)
+      members.push({
+        id: `floor-trimmer-left-${level}`,
+        type: 'joist',
+        position: [leftTrimmerX, centerY, 0],
+        rotation: [0, 0, 0],
+        size: [joistThickness, joistHeight, fullJoistSpan],
+      });
+      blockingJoistXs.push(leftTrimmerX);
+
+      // Right Trimmer Joist (connects front & back rim joists)
+      members.push({
+        id: `floor-trimmer-right-${level}`,
+        type: 'joist',
+        position: [rightTrimmerX, centerY, 0],
+        rotation: [0, 0, 0],
+        size: [joistThickness, joistHeight, fullJoistSpan],
+      });
+      blockingJoistXs.push(rightTrimmerX);
+
+      // Front Header (butt-jointed flush between inner faces of Left & Right Trimmer Joists)
+      members.push({
+        id: `floor-header-front-${level}`,
+        type: 'header',
+        position: [opening.x, centerY, zHeaderFront],
+        rotation: [0, 0, 0],
+        size: [opening.width, joistHeight, joistThickness],
+      });
+
+      // Back Header (butt-jointed flush between inner faces of Left & Right Trimmer Joists)
+      members.push({
+        id: `floor-header-back-${level}`,
+        type: 'header',
+        position: [opening.x, centerY, zHeaderBack],
+        rotation: [0, 0, 0],
+        size: [opening.width, joistHeight, joistThickness],
+      });
     }
 
     // Floor blocking (Joist bridging) along centerline (Z = 0)
     if (state.structuralConfig?.floorBlocking) {
-      for (let i = 0; i < joistCount - 1; i++) {
-        const x1 = -halfWidth + joistThickness / 2 + i * actualSpacing;
-        const x2 = x1 + actualSpacing;
-        const blockX = (x1 + x2) / 2;
-        const blockWidth = actualSpacing - joistThickness;
+      const sortedXs = [...blockingJoistXs].sort((a, b) => a - b);
+      let bayIdx = 0;
 
-        // Determine Z stagger: even bays at -0.02, odd at +0.02
-        const zOffset = (i % 2 === 0) ? -0.02 : 0.02;
+      for (let i = 0; i < sortedXs.length - 1; i++) {
+        const x1 = sortedXs[i];
+        const x2 = sortedXs[i + 1];
+        const blockWidth = x2 - x1 - joistThickness;
+        if (blockWidth < 0.02) continue;
+
+        const blockX = (x1 + x2) / 2;
+        const zOffset = bayIdx % 2 === 0 ? -0.02 : 0.02;
 
         if (opening) {
-          // Check if this block falls inside the opening area
-          const overlaps = blockX + blockWidth/2 > (opening.x - opening.width / 2 - 0.02) &&
-                           blockX - blockWidth/2 < (opening.x + opening.width / 2 + 0.02) &&
-                           zOffset > (opening.z - opening.depth / 2 - 0.02) &&
-                           zOffset < (opening.z + opening.depth / 2 + 0.02);
-          if (overlaps) continue;
+          const overlapsOpeningX = blockX > xLeft - 0.005 && blockX < xRight + 0.005;
+          const overlapsOpeningZ =
+            zOffset + joistThickness / 2 > zHeaderBack - joistThickness / 2 - 0.005 &&
+            zOffset - joistThickness / 2 < zHeaderFront + joistThickness / 2 + 0.005;
+          if (overlapsOpeningX && overlapsOpeningZ) continue;
         }
 
+        bayIdx++;
         members.push({
           id: `floor-blocking-${level}-${i}`,
           type: 'joist',
-          position: [blockX, floorY - joistHeight / 2, zOffset],
+          position: [blockX, centerY, zOffset],
           rotation: [0, 0, 0],
           size: [blockWidth, joistHeight, joistThickness],
-          floorId: floor.id,
+          floorId: level < totalFloors ? floor.id : undefined,
         });
       }
-    }
-
-    // Floor Opening Headers
-    if (opening) {
-      const zStartOpening = opening.z - opening.depth / 2;
-      const zEndOpening = opening.z + opening.depth / 2;
-      
-      // Header at front of opening
-      members.push({
-        id: `floor-header-front-${level}`,
-        type: 'header',
-        position: [opening.x, floorY - joistHeight / 2, zEndOpening - joistThickness / 2],
-        rotation: [0, 0, 0],
-        size: [opening.width, joistHeight, joistThickness],
-      });
-      // Header at back of opening
-      members.push({
-        id: `floor-header-back-${level}`,
-        type: 'header',
-        position: [opening.x, floorY - joistHeight / 2, zStartOpening + joistThickness / 2],
-        rotation: [0, 0, 0],
-        size: [opening.width, joistHeight, joistThickness],
-      });
     }
   }
 

@@ -151,7 +151,15 @@ export function JoistsCutList({ joists, getCutIdentifier }: JoistsCutListProps) 
       ? '2x6 (40x140mm)'
       : '2x4 (40x90mm)';
 
-    const typeLabel = j.id.includes('rim') ? 'Rim Joist' : (j.id.includes('header') ? 'Stair Header' : 'Floor Joist');
+    const typeLabel = j.id.includes('rim')
+      ? 'Rim Joist'
+      : j.id.includes('trimmer')
+        ? 'Opening Trimmer'
+        : j.id.includes('header')
+          ? 'Stair Header'
+          : j.id.includes('blocking')
+            ? 'Floor Blocking'
+            : 'Floor Joist';
     const key = `${nominal}-${typeLabel}-${len.toFixed(3)}`;
 
     if (!groups[key]) {
