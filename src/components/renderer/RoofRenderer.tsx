@@ -4,15 +4,16 @@ import { FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
 import {
   clipRectToRoofPlanes,
-  getTotalBuildingWallHeight,
   isRoofFloorEnabled,
   resolveRoofCovers,
 } from '../../utils/wallGeometry';
 import { SideCoverConfig } from '../../types';
 import {
   RAFTER_HEIGHT,
+  RoofGutterRunPlacement,
   SHINGLE_THICKNESS,
   computeRoofEnvelope,
+  computeRoofExteriorPlacement,
   computeShingleRows,
 } from '../../utils/framing/roofGenerator';
 
@@ -31,14 +32,12 @@ export default function RoofRenderer() {
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
 
-  const { width, depth } = dimensions;
-  const topElevation = getTotalBuildingWallHeight(floors, dimensions, structuralConfig);
+  const { depth } = dimensions;
 
   if (uiState.seeThroughMode === 'studsOnly') return null;
 
   const { overhang: eaveOverhang, inclination, type } = roof;
   const angleRad = (inclination * Math.PI) / 180;
-  const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;
   const envelope = computeRoofEnvelope({
     dimensions,
@@ -49,18 +48,26 @@ export default function RoofRenderer() {
     structuralConfig,
   });
   const {
+    topElevation,
     roofDepth,
     roofLayerHeight,
     halfGableWidth,
     eaveHalfWidth,
     slopeLength,
+    flatPosX,
+    flatPosY,
+    saddleRidgeY,
+    ridgeApexY,
     fasciaOutOffset,
+    yTopRight,
+    yTopLeft,
     shingleBaseHeight,
+    gutterShoeY,
   } = envelope;
-  const halfRoofWidth = eaveHalfWidth;
 
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, 'roof', '#a05040');
   const mode = uiState.seeThroughMode;
+  const exteriorPlacement = computeRoofExteriorPlacement(envelope, roofCovers, type, mode);
 
   // Helper: Renders soffit ceiling boards under the overhang
   const renderSoffit = (lengthZ: number, lengthX: number) => {
@@ -469,23 +476,10 @@ export default function RoofRenderer() {
   };
 
   // Helper: Renders complete half-round gutter trough, end caps, brackets, drop outlet, and downspout to grade
-  const renderGutterRun = (
-    keyPrefix: string,
-    signX: -1 | 1,
-    eaveHalfWidth: number,
-    yTopEave: number
-  ) => {
-    if (roofCovers.gutterMaterial === 'none') return null;
-    if (mode !== 'sheathing' && mode !== 'solid') return null;
-
+  const renderGutterRun = (run: RoofGutterRunPlacement) => {
+    const { key: keyPrefix, signX, xFasciaOuter, gutterX, gutterRimY, gutterBottomY, gutterR, gutterLen } = run;
     const metal = getMetalVisual(roofCovers.gutterMaterial);
-    const gutterR = Math.max(0.04, roofCovers.gutterDiameter / 2);
     const gutterWallT = 0.005;
-    const gutterLen = roofDepth + 0.012;
-    const xFasciaOuter = signX * (eaveHalfWidth + fasciaOutOffset);
-    const gutterX = xFasciaOuter + signX * (gutterR + 0.014);
-    const gutterRimY = yTopEave - 0.032;
-    const gutterBottomY = gutterRimY - gutterR;
 
     const troughShape = createHalfRoundGutterShape(gutterR, gutterWallT);
     const capShape = createGutterEndCapShape(gutterR + 0.002);
@@ -504,7 +498,7 @@ export default function RoofRenderer() {
     const wallPipeX = signX * (halfGableWidth + pipeR + 0.028);
     const dx = Math.abs(gutterX - wallPipeX);
     const yOutletBottom = gutterBottomY - 0.055;
-    const yShoe = 0.16;
+    const yShoe = gutterShoeY;
     const hasSwanNeck = dx > 0.03;
     const yElbowTop = yOutletBottom;
     const yElbowBot = hasSwanNeck ? Math.max(yShoe + 0.15, yElbowTop - dx) : yElbowTop;
@@ -722,47 +716,24 @@ export default function RoofRenderer() {
   };
 
   if (type === 'flat') {
-    const halfFlatRoofWidth = (slopeLength / 2) * Math.cos(angleRad);
-    const posX = -halfFlatRoofWidth;
-    const posY = topElevation + (width / 2 + wallThickness / 2) * Math.tan(angleRad) + (slopeLength / 2) * Math.sin(angleRad);
-
-    // Exact world Y of the top of the roof sheathing at both plumb-cut eave ends
-    const yTopLeft = posY + roofLayerHeight / Math.cos(angleRad);
-    const yTopRight = posY - slopeLength * Math.sin(angleRad) + roofLayerHeight / Math.cos(angleRad);
-
     return (
       <group onClick={(e) => { e.stopPropagation(); selectObject('roof', 'roof'); }}>
-        {renderSlopeAssembly('flat', posX, posY, [0, 0, -angleRad], true)}
+        {renderSlopeAssembly('flat', flatPosX, flatPosY, [0, 0, -angleRad], true)}
 
         {/* Eaves Fascia Boards (identical dimensions & position in both solid and sheathing modes) */}
-        {(mode === 'sheathing' || mode === 'solid') && roofCovers.fasciaMaterial !== 'none' && (
-          <>
-            {/* Low End (Right) Fascia */}
-            <mesh
-              position={[halfFlatRoofWidth + roofCovers.fasciaThickness / 2 + 0.002, yTopRight - roofCovers.fasciaHeight / 2 - 0.001, 0]}
-              rotation={[0, 0, 0]}
-            >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.7} />
-            </mesh>
-
-            {/* High End (Left) Fascia */}
-            <mesh
-              position={[-halfFlatRoofWidth - roofCovers.fasciaThickness / 2 - 0.002, yTopLeft - roofCovers.fasciaHeight / 2 - 0.001, 0]}
-              rotation={[0, 0, 0]}
-            >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.7} />
-            </mesh>
-          </>
-        )}
+        {exteriorPlacement.fasciaBoards.map((board) => (
+          <mesh key={board.key} position={board.position} rotation={[0, 0, 0]}>
+            <boxGeometry args={board.size} />
+            <meshStandardMaterial color="#5c3a21" roughness={0.7} />
+          </mesh>
+        ))}
 
         {/* Eave Drip-Edge & High-Edge Flashing */}
-        {renderEaveFlashing('flat-low', 1, halfFlatRoofWidth, yTopRight, true)}
-        {renderEaveFlashing('flat-high', -1, halfFlatRoofWidth, yTopLeft, false)}
+        {renderEaveFlashing('flat-low', 1, eaveHalfWidth, yTopRight, true)}
+        {renderEaveFlashing('flat-high', -1, eaveHalfWidth, yTopLeft, false)}
 
         {/* Rain Gutter & Downspout along low (right) eave only */}
-        {renderGutterRun('flat-low', 1, halfFlatRoofWidth, yTopRight)}
+        {exteriorPlacement.gutterRuns.map((run) => renderGutterRun(run))}
       </group>
     );
   } else {
@@ -777,12 +748,6 @@ export default function RoofRenderer() {
       return shape;
     };
 
-    const yTopEave = topElevation - eaveOverhang * Math.tan(angleRad) + roofLayerHeight / Math.cos(angleRad);
-    const ridgeApexY =
-      topElevation +
-      halfGableWidth * Math.tan(angleRad) +
-      (roofLayerHeight + SHINGLE_THICKNESS * 1.4 + 0.006) / Math.cos(angleRad);
-
     return (
       <group
         onClick={(e) => {
@@ -791,44 +756,28 @@ export default function RoofRenderer() {
         }}
       >
         {/* Right slope assembly */}
-        {renderSlopeAssembly('right', 0, topElevation + halfGableWidth * Math.tan(angleRad), [0, 0, -angleRad])}
+        {renderSlopeAssembly('right', 0, saddleRidgeY, [0, 0, -angleRad])}
 
         {/* Left slope assembly */}
-        {renderSlopeAssembly('left', 0, topElevation + halfGableWidth * Math.tan(angleRad), [0, Math.PI, -angleRad])}
+        {renderSlopeAssembly('left', 0, saddleRidgeY, [0, Math.PI, -angleRad])}
 
         {/* Ridge Cap covering the saddle roof ridge line in sheathing & solid modes */}
         {(mode === 'sheathing' || mode === 'solid') && renderRidgeCap(roofDepth, ridgeApexY)}
 
         {/* Eaves Fascia Boards (identical dimensions & position in both solid and sheathing modes) */}
-        {(mode === 'sheathing' || mode === 'solid') && roofCovers.fasciaMaterial !== 'none' && (
-          <>
-            {/* Right Eave Fascia */}
-            <mesh
-              position={[halfRoofWidth + roofCovers.fasciaThickness / 2 + 0.002, yTopEave - roofCovers.fasciaHeight / 2 - 0.001, 0]}
-              rotation={[0, 0, 0]}
-            >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.7} />
-            </mesh>
-
-            {/* Left Eave Fascia */}
-            <mesh
-              position={[-halfRoofWidth - roofCovers.fasciaThickness / 2 - 0.002, yTopEave - roofCovers.fasciaHeight / 2 - 0.001, 0]}
-              rotation={[0, 0, 0]}
-            >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.7} />
-            </mesh>
-          </>
-        )}
+        {exteriorPlacement.fasciaBoards.map((board) => (
+          <mesh key={board.key} position={board.position} rotation={[0, 0, 0]}>
+            <boxGeometry args={board.size} />
+            <meshStandardMaterial color="#5c3a21" roughness={0.7} />
+          </mesh>
+        ))}
 
         {/* Eave Drip-Edge Flashing on both eaves */}
-        {renderEaveFlashing('saddle-right', 1, halfRoofWidth, yTopEave, true)}
-        {renderEaveFlashing('saddle-left', -1, halfRoofWidth, yTopEave, true)}
+        {renderEaveFlashing('saddle-right', 1, eaveHalfWidth, yTopRight, true)}
+        {renderEaveFlashing('saddle-left', -1, eaveHalfWidth, yTopLeft, true)}
 
         {/* Rain Gutters & Downspouts on both eaves */}
-        {renderGutterRun('saddle-right', 1, halfRoofWidth, yTopEave)}
-        {renderGutterRun('saddle-left', -1, halfRoofWidth, yTopEave)}
+        {exteriorPlacement.gutterRuns.map((run) => renderGutterRun(run))}
 
         {/* Gable wall fillings (rendered here only when attic floor separates top floor from gable; otherwise WallRenderer draws full vaulted gable walls) */}
         {!matProps.wireframe && isRoofFloorEnabled(roof) && (() => {

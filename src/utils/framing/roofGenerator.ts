@@ -1,4 +1,4 @@
-import { ProjectState, RoofConfig } from '../../types';
+import { ProjectState, RoofConfig, RoofCoversConfig, UIState } from '../../types';
 import { FramingMember } from '../framingEngine';
 import { getTotalBuildingWallHeight, isRoofFloorEnabled, resolveRoofCovers } from '../wallGeometry';
 
@@ -215,19 +215,22 @@ export interface ShingleRowPlacement {
 }
 
 export const SHINGLE_THICKNESS = 0.005;
+export const GUTTER_SHOE_Y = 0.16;
 
-/**
- * Computes shingle/tile/plate row placements along a roof slope in slope-local coordinates
- * so that:
- * 1) The bottom-most row sits flush with the eave plumb cut (never overhanging past the roof).
- * 2) The top-most row is clipped flush at the ridge/high-end plumb cut (never crossing X=0 to form an 'X').
- */
 export interface RoofEnvelopeMetrics {
+  topElevation: number;
   roofDepth: number;
   roofLayerHeight: number;
   halfGableWidth: number;
   eaveHalfWidth: number;
   slopeLength: number;
+  /** World X/Y origin of the flat-roof slope assembly (left high plumb cut) */
+  flatPosX: number;
+  flatPosY: number;
+  /** World Y of the saddle-roof ridge rafter seat (slope assembly origin) */
+  saddleRidgeY: number;
+  /** World Y of the saddle-roof ridge cap apex */
+  ridgeApexY: number;
   fasciaOutOffset: number;
   /** Outer X extent including fascia (symmetric ±outerEaveX) */
   outerEaveX: number;
@@ -241,10 +244,42 @@ export interface RoofEnvelopeMetrics {
   yBottomLeft: number;
   /** Shingle base height above rafter bottom (identical in solid & sheathing) */
   shingleBaseHeight: number;
+  /** Half-round gutter trough radius */
+  gutterR: number;
   /** Gutter center X on right eave (symmetric -X on left eave for saddle) */
   gutterX: number;
   /** Gutter top rim Y on right eave */
   gutterRimY: number;
+  gutterRimYRight: number;
+  gutterRimYLeft: number;
+  /** Gutter trough bottom Y on right/left eaves */
+  gutterBottomYRight: number;
+  gutterBottomYLeft: number;
+  /** Downspout discharge shoe height above grade (Y=0) */
+  gutterShoeY: number;
+}
+
+export interface RoofFasciaPlacement {
+  key: string;
+  position: [number, number, number];
+  size: [number, number, number];
+}
+
+export interface RoofGutterRunPlacement {
+  key: string;
+  signX: -1 | 1;
+  xFasciaOuter: number;
+  gutterX: number;
+  gutterRimY: number;
+  gutterBottomY: number;
+  gutterR: number;
+  gutterLen: number;
+  yTopEave: number;
+}
+
+export interface RoofExteriorPlacement {
+  fasciaBoards: RoofFasciaPlacement[];
+  gutterRuns: RoofGutterRunPlacement[];
 }
 
 /**
@@ -269,21 +304,28 @@ export function computeRoofEnvelope(
   const roofDepth = depth + gableOverhang * 2;
   const halfGableWidth = width / 2 + wallThickness * 0.5;
   const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
+  const saddleRidgeY = topElevation + halfGableWidth * tanA;
+  const ridgeApexY = saddleRidgeY + (roofLayerHeight + SHINGLE_THICKNESS * 1.4 + 0.006) / cosA;
 
   let slopeLength: number;
   let eaveHalfWidth: number;
+  let flatPosX: number;
+  let flatPosY: number;
   let yTopLeft: number;
   let yTopRight: number;
 
   if (type === 'flat') {
     slopeLength = (width + wallThickness) / cosA + eaveOverhang * 2;
     eaveHalfWidth = (slopeLength / 2) * cosA;
-    const posY = topElevation + halfGableWidth * tanA + (slopeLength / 2) * sinA;
-    yTopLeft = posY + roofLayerHeight / cosA;
-    yTopRight = posY - slopeLength * sinA + roofLayerHeight / cosA;
+    flatPosX = -eaveHalfWidth;
+    flatPosY = topElevation + halfGableWidth * tanA + (slopeLength / 2) * sinA;
+    yTopLeft = flatPosY + roofLayerHeight / cosA;
+    yTopRight = flatPosY - slopeLength * sinA + roofLayerHeight / cosA;
   } else {
     eaveHalfWidth = halfGableWidth + eaveOverhang;
     slopeLength = eaveHalfWidth / cosA;
+    flatPosX = -eaveHalfWidth;
+    flatPosY = saddleRidgeY;
     const yTopEave = topElevation - eaveOverhang * tanA + roofLayerHeight / cosA;
     yTopLeft = yTopEave;
     yTopRight = yTopEave;
@@ -300,14 +342,22 @@ export function computeRoofEnvelope(
 
   const gutterR = Math.max(0.04, roofCovers.gutterDiameter / 2);
   const gutterX = outerEaveX + gutterR + 0.014;
-  const gutterRimY = yTopRight - 0.032;
+  const gutterRimYRight = yTopRight - 0.032;
+  const gutterRimYLeft = yTopLeft - 0.032;
+  const gutterBottomYRight = gutterRimYRight - gutterR;
+  const gutterBottomYLeft = gutterRimYLeft - gutterR;
 
   return {
+    topElevation,
     roofDepth,
     roofLayerHeight,
     halfGableWidth,
     eaveHalfWidth,
     slopeLength,
+    flatPosX,
+    flatPosY,
+    saddleRidgeY,
+    ridgeApexY,
     fasciaOutOffset,
     outerEaveX,
     yTopRight,
@@ -315,9 +365,84 @@ export function computeRoofEnvelope(
     yBottomRight,
     yBottomLeft,
     shingleBaseHeight: roofLayerHeight + 0.003,
+    gutterR,
     gutterX,
-    gutterRimY,
+    gutterRimY: gutterRimYRight,
+    gutterRimYRight,
+    gutterRimYLeft,
+    gutterBottomYRight,
+    gutterBottomYLeft,
+    gutterShoeY: GUTTER_SHOE_Y,
   };
+}
+
+/**
+ * Pure placement spec for fascia boards and rain gutters consumed directly by RoofRenderer.
+ * Returns identical coordinates for `solid` and `sheathing` modes and empty arrays otherwise.
+ */
+export function computeRoofExteriorPlacement(
+  envelope: RoofEnvelopeMetrics,
+  rawRoofCovers: Partial<RoofCoversConfig> | undefined,
+  roofType: RoofConfig['type'],
+  mode: UIState['seeThroughMode']
+): RoofExteriorPlacement {
+  if (mode !== 'solid' && mode !== 'sheathing') {
+    return { fasciaBoards: [], gutterRuns: [] };
+  }
+  const roofCovers = resolveRoofCovers(rawRoofCovers);
+
+  const fasciaBoards: RoofFasciaPlacement[] = [];
+  if (roofCovers.fasciaMaterial !== 'none') {
+    const fasciaX = envelope.eaveHalfWidth + roofCovers.fasciaThickness / 2 + 0.002;
+    const fasciaSize: [number, number, number] = [
+      roofCovers.fasciaThickness,
+      roofCovers.fasciaHeight,
+      envelope.roofDepth + 0.006,
+    ];
+    fasciaBoards.push(
+      {
+        key: roofType === 'flat' ? 'flat-low-fascia' : 'saddle-right-fascia',
+        position: [fasciaX, envelope.yTopRight - roofCovers.fasciaHeight / 2 - 0.001, 0],
+        size: fasciaSize,
+      },
+      {
+        key: roofType === 'flat' ? 'flat-high-fascia' : 'saddle-left-fascia',
+        position: [-fasciaX, envelope.yTopLeft - roofCovers.fasciaHeight / 2 - 0.001, 0],
+        size: fasciaSize,
+      }
+    );
+  }
+
+  const gutterRuns: RoofGutterRunPlacement[] = [];
+  if (roofCovers.gutterMaterial !== 'none') {
+    const gutterLen = envelope.roofDepth + 0.012;
+    gutterRuns.push({
+      key: roofType === 'flat' ? 'flat-low' : 'saddle-right',
+      signX: 1,
+      xFasciaOuter: envelope.outerEaveX,
+      gutterX: envelope.gutterX,
+      gutterRimY: envelope.gutterRimYRight,
+      gutterBottomY: envelope.gutterBottomYRight,
+      gutterR: envelope.gutterR,
+      gutterLen,
+      yTopEave: envelope.yTopRight,
+    });
+    if (roofType === 'saddle') {
+      gutterRuns.push({
+        key: 'saddle-left',
+        signX: -1,
+        xFasciaOuter: -envelope.outerEaveX,
+        gutterX: -envelope.gutterX,
+        gutterRimY: envelope.gutterRimYLeft,
+        gutterBottomY: envelope.gutterBottomYLeft,
+        gutterR: envelope.gutterR,
+        gutterLen,
+        yTopEave: envelope.yTopLeft,
+      });
+    }
+  }
+
+  return { fasciaBoards, gutterRuns };
 }
 
 export function computeShingleRows(

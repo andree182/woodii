@@ -6,13 +6,12 @@ import {
   getFloorWallBaseHeight,
   getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
-  getTotalBuildingWallHeight,
   getWallDisplayTitle,
   getWallLength,
   isRoofFloorEnabled,
   resolveRoofCovers,
 } from './wallGeometry';
-import { RAFTER_HEIGHT, getGableOverhang } from './framing/roofGenerator';
+import { RAFTER_HEIGHT, computeRoofEnvelope, getGableOverhang } from './framing/roofGenerator';
 
 export interface RoofCoversEstimation {
   roofArea: number;
@@ -163,31 +162,17 @@ export function calculateOverlappedPieces(
 export function calculateCoversBOM(state: ProjectState): CoversBOM {
   const { width, depth } = state.dimensions;
   const totalFloors = state.floors.length;
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
-  const angleRad = (state.roof.inclination * Math.PI) / 180;
 
   // ----------------------------------------------------
   // 1. ROOF SURFACE CALCULATIONS
   // ----------------------------------------------------
   const eaveOverhang = state.roof.overhang;
   const gableOverhang = getGableOverhang(state.roof);
-  let roofArea = 0;
-  let slopeLength = 0;
-  const slopeDepth = depth + gableOverhang * 2;
-  let slopeCount = 1;
-
-  if (state.roof.type === 'flat') {
-    slopeLength = (width + wallThickness) / Math.cos(angleRad) + eaveOverhang * 2;
-    roofArea = slopeLength * slopeDepth;
-    slopeCount = 1;
-  } else {
-    // saddle roof
-    const halfGableWidth = width / 2 + wallThickness * 0.5;
-    const halfRoofWidth = halfGableWidth + eaveOverhang;
-    slopeLength = halfRoofWidth / Math.cos(angleRad);
-    roofArea = 2 * slopeLength * slopeDepth;
-    slopeCount = 2;
-  }
+  const roofEnvelope = computeRoofEnvelope(state);
+  const slopeLength = roofEnvelope.slopeLength;
+  const slopeDepth = roofEnvelope.roofDepth;
+  const slopeCount = state.roof.type === 'flat' ? 1 : 2;
+  const roofArea = slopeCount * slopeLength * slopeDepth;
 
   // A. Sheeting (OSB / Plywood)
   let sheetingSheets = 0;
@@ -540,26 +525,10 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     outlets = gutterRuns;
     downspoutCount = gutterRuns;
 
-    const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
-    const sheetT = state.topCover.sheetingMaterial !== 'none' ? (state.topCover.sheetingThickness || 0.015) : 0;
-    const roofLayerHeight = RAFTER_HEIGHT + sheetT;
-    const fasciaT = roofCovers.fasciaMaterial !== 'none' ? roofCovers.fasciaThickness : 0;
-
-    // Exact world Y of the eave roof surface at the gutter edge
-    let yTopEave: number;
-    if (state.roof.type === 'flat') {
-      const posY =
-        topElevation +
-        (width / 2 + wallThickness / 2) * Math.tan(angleRad) +
-        (slopeLength / 2) * Math.sin(angleRad);
-      yTopEave = posY - slopeLength * Math.sin(angleRad) + roofLayerHeight / Math.cos(angleRad);
-    } else {
-      yTopEave = topElevation - eaveOverhang * Math.tan(angleRad) + roofLayerHeight / Math.cos(angleRad);
-    }
-
-    const gutterBottomY = Math.max(0.5, yTopEave - 0.04 - gutterDiameter);
-    const verticalRun = Math.max(0.5, gutterBottomY - 0.15);
-    const horizontalOffset = Math.max(0, eaveOverhang + fasciaT + gutterDiameter / 2);
+    // Exact downspout geometry derived from the shared roof envelope
+    const gutterBottomY = Math.max(0.5, roofEnvelope.gutterBottomYRight);
+    const verticalRun = Math.max(0.5, gutterBottomY - roofEnvelope.gutterShoeY);
+    const horizontalOffset = Math.max(0, roofEnvelope.gutterX - roofEnvelope.halfGableWidth);
     // 45-degree angled swan-neck offset from gutter outlet back to the outer wall face
     const swanNeckRun = horizontalOffset > 0.03 ? horizontalOffset * Math.SQRT2 : 0;
     const perDownspoutLength = verticalRun + swanNeckRun;

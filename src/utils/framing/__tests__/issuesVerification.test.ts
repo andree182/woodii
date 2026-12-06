@@ -5,6 +5,7 @@ import {
   SHINGLE_THICKNESS,
   computeCollarTieSpec,
   computeRoofEnvelope,
+  computeRoofExteriorPlacement,
   computeShingleRows,
   generateRoof,
 } from '../roofGenerator';
@@ -633,7 +634,7 @@ describe('Issues Verification Suite', () => {
     expect(lastFullRow.centerY).toBeCloseTo(firstRow.centerY + (lastFullRow.rowIndex % 2) * 0.0005, 4);
   });
 
-  it('keeps roof dimensions, fascia, and rain gutter positions identical between solid and sheathing views', () => {
+  it('keeps roof dimensions, fascia, and rain gutter positions identical between solid and sheathing views and aligned with BOM', () => {
     for (const roofType of ['saddle', 'flat'] as const) {
       const base = makeState({ dimensions: { width: 5.0, depth: 3.5, heightPerFloor: 2.5 } });
       base.roof = { ...base.roof, type: roofType, inclination: roofType === 'flat' ? 8 : 35, overhang: 0.35, gableOverhang: 0.25 };
@@ -646,28 +647,46 @@ describe('Issues Verification Suite', () => {
         gutterMaterial: 'steel',
       };
 
-      const solidState: ProjectState = { ...base, uiState: { ...base.uiState, seeThroughMode: 'solid' } };
-      const sheathingState: ProjectState = { ...base, uiState: { ...base.uiState, seeThroughMode: 'sheathing' } };
+      const envelope = computeRoofEnvelope(base);
+      const solidPlacement = computeRoofExteriorPlacement(envelope, base.roofCovers, roofType, 'solid');
+      const sheathingPlacement = computeRoofExteriorPlacement(envelope, base.roofCovers, roofType, 'sheathing');
+      const seeThroughPlacement = computeRoofExteriorPlacement(envelope, base.roofCovers, roofType, 'seeThrough');
 
-      const solidEnv = computeRoofEnvelope(solidState);
-      const sheathingEnv = computeRoofEnvelope(sheathingState);
+      // Renderer fascia & gutter placements must be strictly identical across solid and sheathing modes
+      expect(solidPlacement.fasciaBoards.length).toBe(2);
+      expect(sheathingPlacement.fasciaBoards.length).toBe(2);
+      solidPlacement.fasciaBoards.forEach((b, idx) => {
+        const other = sheathingPlacement.fasciaBoards[idx];
+        expect(b.key).toBe(other.key);
+        expect(b.position[0]).toBeCloseTo(other.position[0], 6);
+        expect(b.position[1]).toBeCloseTo(other.position[1], 6);
+        expect(b.position[2]).toBeCloseTo(other.position[2], 6);
+        expect(b.size[0]).toBeCloseTo(other.size[0], 6);
+        expect(b.size[1]).toBeCloseTo(other.size[1], 6);
+        expect(b.size[2]).toBeCloseTo(other.size[2], 6);
+      });
 
-      expect(solidEnv.eaveHalfWidth).toBeCloseTo(sheathingEnv.eaveHalfWidth, 6);
-      expect(solidEnv.outerEaveX).toBeCloseTo(sheathingEnv.outerEaveX, 6);
-      expect(solidEnv.roofDepth).toBeCloseTo(sheathingEnv.roofDepth, 6);
-      expect(solidEnv.yTopRight).toBeCloseTo(sheathingEnv.yTopRight, 6);
-      expect(solidEnv.yTopLeft).toBeCloseTo(sheathingEnv.yTopLeft, 6);
-      expect(solidEnv.yBottomRight).toBeCloseTo(sheathingEnv.yBottomRight, 6);
-      expect(solidEnv.yBottomLeft).toBeCloseTo(sheathingEnv.yBottomLeft, 6);
-      expect(solidEnv.shingleBaseHeight).toBeCloseTo(sheathingEnv.shingleBaseHeight, 6);
-      expect(solidEnv.gutterX).toBeCloseTo(sheathingEnv.gutterX, 6);
-      expect(solidEnv.gutterRimY).toBeCloseTo(sheathingEnv.gutterRimY, 6);
+      const expectedRuns = roofType === 'saddle' ? 2 : 1;
+      expect(solidPlacement.gutterRuns.length).toBe(expectedRuns);
+      expect(sheathingPlacement.gutterRuns.length).toBe(expectedRuns);
+      solidPlacement.gutterRuns.forEach((g, idx) => {
+        const other = sheathingPlacement.gutterRuns[idx];
+        expect(g.gutterX).toBeCloseTo(other.gutterX, 6);
+        expect(g.gutterRimY).toBeCloseTo(other.gutterRimY, 6);
+        expect(g.gutterBottomY).toBeCloseTo(other.gutterBottomY, 6);
+        expect(g.gutterLen).toBeCloseTo(other.gutterLen, 6);
+      });
 
-      // Verify outerEaveX includes fascia and matches rafter framing eave X
-      const rafters = generateRoof(base).filter((m) => m.type === 'rafter');
-      expect(rafters.length).toBeGreaterThan(0);
-      expect(solidEnv.fasciaOutOffset).toBeCloseTo(0.022, 4);
-      expect(solidEnv.outerEaveX).toBeCloseTo(solidEnv.eaveHalfWidth + 0.022, 4);
+      // Hidden in seeThrough mode
+      expect(seeThroughPlacement.fasciaBoards.length).toBe(0);
+      expect(seeThroughPlacement.gutterRuns.length).toBe(0);
+
+      // BOM downspout meters must match the exact shared envelope gutter height & horizontal return
+      const bom = calculateCoversBOM(base);
+      const expectedVertical = Math.max(0.5, Math.max(0.5, envelope.gutterBottomYRight) - envelope.gutterShoeY);
+      const expectedHoriz = Math.max(0, envelope.gutterX - envelope.halfGableWidth);
+      const expectedPerRun = expectedVertical + (expectedHoriz > 0.03 ? expectedHoriz * Math.SQRT2 : 0);
+      expect(bom.gutters.downspoutMeters).toBeCloseTo(expectedRuns * expectedPerRun, 5);
     }
   });
 
