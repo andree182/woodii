@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Shape } from 'three';
 import { ThreeEvent } from '@react-three/fiber';
 import { useShallow } from 'zustand/react/shallow';
@@ -35,6 +36,39 @@ export default function FramingRenderer() {
 
   const needsFraming = seeThroughMode !== 'solid' || foundationType === 'screws';
   const framingMembers = useFraming(needsFraming);
+
+  const extrudeArgsByMemberId = useMemo(() => {
+    const map = new Map<string, [Shape, { depth: number; bevelEnabled: false }]>();
+    const theta = (roof.inclination * Math.PI) / 180;
+    const tanTheta = Math.tan(theta);
+
+    for (const member of framingMembers) {
+      if (member.profilePoints && member.profilePoints.length >= 3) {
+        const depthZ = member.size[2];
+        const polyShape = new Shape();
+        polyShape.moveTo(member.profilePoints[0][0], member.profilePoints[0][1]);
+        for (let i = 1; i < member.profilePoints.length; i++) {
+          polyShape.lineTo(member.profilePoints[i][0], member.profilePoints[i][1]);
+        }
+        polyShape.closePath();
+        map.set(member.id, [polyShape, { depth: depthZ, bevelEnabled: false }]);
+      } else if (member.type === 'rafter') {
+        const [rafterLength, rafterHeight, rafterThickness] = member.size;
+        const sign = member.id.includes('left') ? 1 : -1;
+        const halfL = rafterLength / 2;
+        const halfH = rafterHeight / 2;
+
+        const rafterShape = new Shape();
+        rafterShape.moveTo(-halfL - sign * halfH * tanTheta, -halfH);
+        rafterShape.lineTo(halfL - sign * halfH * tanTheta, -halfH);
+        rafterShape.lineTo(halfL + sign * halfH * tanTheta, halfH);
+        rafterShape.lineTo(-halfL + sign * halfH * tanTheta, halfH);
+        rafterShape.closePath();
+        map.set(member.id, [rafterShape, { depth: rafterThickness, bevelEnabled: false }]);
+      }
+    }
+    return map;
+  }, [framingMembers, roof.inclination]);
 
   // Filter: in solid mode, only render screws. In seeThrough and studsOnly, render all.
   const visibleMembers = seeThroughMode === 'solid'
@@ -133,12 +167,8 @@ export default function FramingRenderer() {
         // Render custom miter-cut profiles (e.g. diagonal truss braces cut flush to studs, floor, and rafters)
         if (member.profilePoints && member.profilePoints.length >= 3) {
           const depthZ = member.size[2];
-          const polyShape = new Shape();
-          polyShape.moveTo(member.profilePoints[0][0], member.profilePoints[0][1]);
-          for (let i = 1; i < member.profilePoints.length; i++) {
-            polyShape.lineTo(member.profilePoints[i][0], member.profilePoints[i][1]);
-          }
-          polyShape.closePath();
+          const extrudeArgs = extrudeArgsByMemberId.get(member.id);
+          if (!extrudeArgs) return null;
 
           return (
             <mesh
@@ -151,7 +181,7 @@ export default function FramingRenderer() {
               onPointerOver={handlePointerOver}
               onPointerOut={handlePointerOut}
             >
-              <extrudeGeometry args={[polyShape, { depth: depthZ, bevelEnabled: false }]} />
+              <extrudeGeometry args={extrudeArgs} />
               <meshStandardMaterial color={memberColor} roughness={0.9} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
             </mesh>
           );
@@ -159,26 +189,9 @@ export default function FramingRenderer() {
 
         // Special rendering for mitered rafters
         if (member.type === 'rafter') {
-          const [width, height, thickness] = member.size;
-          const rafterLength = width;
-          const rafterHeight = height;
-          const rafterThickness = thickness;
-          
-          const theta = roof.inclination * Math.PI / 180;
-          const tanTheta = Math.tan(theta);
-          
-          const isLeftRafter = member.id.includes('left');
-          const sign = isLeftRafter ? 1 : -1;
-          
-          const rafterShape = new Shape();
-          const halfL = rafterLength / 2;
-          const halfH = rafterHeight / 2;
-          
-          rafterShape.moveTo(-halfL - sign * halfH * tanTheta, -halfH);
-          rafterShape.lineTo(halfL - sign * halfH * tanTheta, -halfH);
-          rafterShape.lineTo(halfL + sign * halfH * tanTheta, halfH);
-          rafterShape.lineTo(-halfL + sign * halfH * tanTheta, halfH);
-          rafterShape.closePath();
+          const rafterThickness = member.size[2];
+          const extrudeArgs = extrudeArgsByMemberId.get(member.id);
+          if (!extrudeArgs) return null;
 
           return (
             <mesh
@@ -191,7 +204,7 @@ export default function FramingRenderer() {
               onPointerOver={handlePointerOver}
               onPointerOut={handlePointerOut}
             >
-              <extrudeGeometry args={[rafterShape, { depth: rafterThickness, bevelEnabled: false }]} />
+              <extrudeGeometry args={extrudeArgs} />
               <meshStandardMaterial color={memberColor} roughness={0.9} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
             </mesh>
           );

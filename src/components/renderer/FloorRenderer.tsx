@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Floor } from '../../types';
 import { useProjectStore } from '../../store';
 import { Shape, Path } from 'three';
@@ -19,34 +20,38 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
   const joistHeight = getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig);
   const matProps = getMaterialProps(selectedId, seeThroughMode, floor.id, '#555555');
 
-  const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
-  const outerW = width + T_total - 2 * wallLayers.outer;
-  const outerD = depth + T_total - 2 * wallLayers.outer;
+  const floorExtrudeArgs = useMemo<[Shape, { depth: number; bevelEnabled: false }]>(() => {
+    const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+    const outerW = width + T_total - 2 * wallLayers.outer;
+    const outerD = depth + T_total - 2 * wallLayers.outer;
 
-  const floorShape = new Shape();
-  floorShape.moveTo(-outerW / 2, -outerD / 2);
-  floorShape.lineTo(outerW / 2, -outerD / 2);
-  floorShape.lineTo(outerW / 2, outerD / 2);
-  floorShape.lineTo(-outerW / 2, outerD / 2);
-  floorShape.closePath();
+    const floorShape = new Shape();
+    floorShape.moveTo(-outerW / 2, -outerD / 2);
+    floorShape.lineTo(outerW / 2, -outerD / 2);
+    floorShape.lineTo(outerW / 2, outerD / 2);
+    floorShape.lineTo(-outerW / 2, outerD / 2);
+    floorShape.closePath();
 
-  if (floor.floorOpening) {
-    const opening = floor.floorOpening;
-    const xStart = opening.x - opening.width / 2;
-    const xEnd = opening.x + opening.width / 2;
-    // Mesh is rotated -PI/2 around X, mapping shape +Y to world -Z, so negate opening.z
-    const yStart = -opening.z - opening.depth / 2;
-    const yEnd = -opening.z + opening.depth / 2;
+    if (floor.floorOpening) {
+      const opening = floor.floorOpening;
+      const xStart = opening.x - opening.width / 2;
+      const xEnd = opening.x + opening.width / 2;
+      // Mesh is rotated -PI/2 around X, mapping shape +Y to world -Z, so negate opening.z
+      const yStart = -opening.z - opening.depth / 2;
+      const yEnd = -opening.z + opening.depth / 2;
 
-    const holePath = new Path();
-    holePath.moveTo(xStart, yStart);
-    holePath.lineTo(xStart, yEnd);
-    holePath.lineTo(xEnd, yEnd);
-    holePath.lineTo(xEnd, yStart);
-    holePath.closePath();
-    
-    floorShape.holes.push(holePath);
-  }
+      const holePath = new Path();
+      holePath.moveTo(xStart, yStart);
+      holePath.lineTo(xStart, yEnd);
+      holePath.lineTo(xEnd, yEnd);
+      holePath.lineTo(xEnd, yStart);
+      holePath.closePath();
+
+      floorShape.holes.push(holePath);
+    }
+
+    return [floorShape, { depth: joistHeight, bevelEnabled: false }];
+  }, [width, depth, wallLayers, floor.floorOpening, joistHeight]);
 
   return (
     <group>
@@ -61,7 +66,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
             selectObject(floor.id, 'floor');
           }}
         >
-          <extrudeGeometry args={[floorShape, { depth: joistHeight, bevelEnabled: false }]} />
+          <extrudeGeometry args={floorExtrudeArgs} />
           <meshStandardMaterial {...matProps} roughness={0.8} />
         </mesh>
       )}

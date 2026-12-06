@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Shape, Path } from 'three';
 import { useProjectStore } from '../store';
 import FloorRenderer from './renderer/FloorRenderer';
@@ -34,6 +35,40 @@ export default function BuildingRenderer() {
     ? floors
     : floors.filter((f) => f.level === activeFloorLevel);
 
+  const roofFloorEnabled = isRoofFloorEnabled(roof);
+  const ceilingExtrudeArgs = useMemo<[Shape, { depth: number; bevelEnabled: false }] | null>(() => {
+    if (!roofFloorEnabled) return null;
+    const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+    const outerW = width + T_total - 2 * wallLayers.outer;
+    const outerD = depth + T_total - 2 * wallLayers.outer;
+
+    const ceilingShape = new Shape();
+    ceilingShape.moveTo(-outerW / 2, -outerD / 2);
+    ceilingShape.lineTo(outerW / 2, -outerD / 2);
+    ceilingShape.lineTo(outerW / 2, outerD / 2);
+    ceilingShape.lineTo(-outerW / 2, outerD / 2);
+    ceilingShape.closePath();
+
+    if (roof.roofOpening) {
+      const opening = roof.roofOpening;
+      const xStart = opening.x - opening.width / 2;
+      const xEnd = opening.x + opening.width / 2;
+      // Mesh is rotated -PI/2 around X, mapping shape +Y to world -Z, so negate opening.z
+      const yStart = -opening.z - opening.depth / 2;
+      const yEnd = -opening.z + opening.depth / 2;
+
+      const holePath = new Path();
+      holePath.moveTo(xStart, yStart);
+      holePath.lineTo(xStart, yEnd);
+      holePath.lineTo(xEnd, yEnd);
+      holePath.lineTo(xEnd, yStart);
+      holePath.closePath();
+      ceilingShape.holes.push(holePath);
+    }
+
+    return [ceilingShape, { depth: joistHeight, bevelEnabled: false }];
+  }, [roofFloorEnabled, width, depth, wallLayers, roof.roofOpening, joistHeight]);
+
   return (
     <group>
       {/* Floors and their walls */}
@@ -50,35 +85,8 @@ export default function BuildingRenderer() {
       ))}
 
       {/* Ceiling Floor Slab (Attic floor / floor of roof) */}
-      {isRoofFloorEnabled(roof) && viewMode !== 'topDown' && (currentFloorView === -1 || currentFloorView === totalFloors) && (() => {
+      {ceilingExtrudeArgs && viewMode !== 'topDown' && (currentFloorView === -1 || currentFloorView === totalFloors) && (() => {
         const matProps = getMaterialProps(selectedId, seeThroughMode, 'floor-roof', '#666666');
-        const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
-        const outerW = width + T_total - 2 * wallLayers.outer;
-        const outerD = depth + T_total - 2 * wallLayers.outer;
-
-        const ceilingShape = new Shape();
-        ceilingShape.moveTo(-outerW / 2, -outerD / 2);
-        ceilingShape.lineTo(outerW / 2, -outerD / 2);
-        ceilingShape.lineTo(outerW / 2, outerD / 2);
-        ceilingShape.lineTo(-outerW / 2, outerD / 2);
-        ceilingShape.closePath();
-
-        if (roof.roofOpening) {
-          const opening = roof.roofOpening;
-          const xStart = opening.x - opening.width / 2;
-          const xEnd = opening.x + opening.width / 2;
-          // Mesh is rotated -PI/2 around X, mapping shape +Y to world -Z, so negate opening.z
-          const yStart = -opening.z - opening.depth / 2;
-          const yEnd = -opening.z + opening.depth / 2;
-
-          const holePath = new Path();
-          holePath.moveTo(xStart, yStart);
-          holePath.lineTo(xStart, yEnd);
-          holePath.lineTo(xEnd, yEnd);
-          holePath.lineTo(xEnd, yStart);
-          holePath.closePath();
-          ceilingShape.holes.push(holePath);
-        }
 
         return (
           <group key="floor-roof-group">
@@ -93,7 +101,7 @@ export default function BuildingRenderer() {
                   selectObject('floor-roof', 'floor');
                 }}
               >
-                <extrudeGeometry args={[ceilingShape, { depth: joistHeight, bevelEnabled: false }]} />
+                <extrudeGeometry args={ceilingExtrudeArgs} />
                 <meshStandardMaterial {...matProps} roughness={0.8} />
               </mesh>
             )}

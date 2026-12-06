@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { InternalWall, SideCoverConfig } from '../../types';
 import { useProjectStore } from '../../store';
 import { FrontSide, Shape, Path, Plane, Vector3 } from 'three';
@@ -60,18 +60,18 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const dx = endX - startX;
   const dz = endZ - startZ;
   const length = Math.sqrt(dx * dx + dz * dz);
-  if (length < 0.05) return null;
-  const rotationY = -Math.atan2(dz, dx);
+  const rotationY = length >= 0.05 ? -Math.atan2(dz, dx) : 0;
 
   const wallId = wall.id;
   const isSelected = uiState.selectedId === wallId;
+  const mode = uiState.seeThroughMode;
 
   const hasRoofFloor = isRoofFloorEnabled(roof);
   const isTopFloor = level === totalFloors - 1;
   const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
   const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, floorHeight, hasRoofFloor, joistHeight);
   const outerWallThickness = getOuterWallThickness(wallLayers);
-  const ux = dx / length;
+  const ux = length >= 0.05 ? dx / length : 0;
 
   const getWallHeightAt = (lx: number): number => {
     if (isTopFloor && !hasRoofFloor) {
@@ -91,203 +91,239 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
     hasRidgePeak ? getWallHeightAt(ridgePeakLx) : 0
   );
 
-  const createInternalWallShape = (xStartOffset: number, xEndOffset: number) => {
-    const shape = new Shape();
-    const xRight = length - xEndOffset;
-    shape.moveTo(xStartOffset, 0);
-    shape.lineTo(xRight, 0);
-    shape.lineTo(xRight, getWallHeightAt(xRight));
-    if (hasRidgePeak && xStartOffset < ridgePeakLx && xRight > ridgePeakLx) {
-      shape.lineTo(ridgePeakLx, getWallHeightAt(ridgePeakLx));
-    }
-    shape.lineTo(xStartOffset, getWallHeightAt(xStartOffset));
-    shape.closePath();
+  const { internalLayers, solidExtrudeArgs, sheathingPanelsByLayer } = useMemo(() => {
+    const { width: timberWidth } = wall.timberSize;
+    const lining = wall.liningThickness;
 
-    wall.subObjects.forEach((obj) => {
-      const localH = getWallHeightAt(obj.position);
+    const layerSpecs: InternalLayerSpec[] = [
+      {
+        suffix: 'left',
+        zOffset: -timberWidth / 2 - lining,
+        depth: lining,
+        color: '#e6e6e6',
+        opacity: mode === 'seeThrough' ? 0.5 : 1.0,
+      },
+      {
+        suffix: 'right',
+        zOffset: timberWidth / 2,
+        depth: lining,
+        color: '#e6e6e6',
+        opacity: mode === 'seeThrough' ? 0.5 : 1.0,
+      },
+    ];
+
+    const sheathingMap = new Map<
+      string,
+      { key: string; zOffset: number; extrudeArgs: [Shape, { depth: number; bevelEnabled: false }] }[]
+    >();
+
+    if (length < 0.05 || mode === 'studsOnly' || lining <= 0.001) {
+      return { internalLayers: layerSpecs, solidExtrudeArgs: null, sheathingPanelsByLayer: sheathingMap };
+    }
+
+    const localHeightAt = (lx: number): number => {
+      if (isTopFloor && !hasRoofFloor) {
+        return getRoofUndersideLocalHeight(startX + lx * ux, dimensions, roof, outerWallThickness, floorHeight);
+      }
+      return wallBaseHeight;
+    };
+
+    const openingRects: Rect2D[] = wall.subObjects.map((obj) => {
+      const localH = localHeightAt(obj.position);
       const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
         obj,
         localH,
         wall.timberSize.thickness,
         topPlateCount
       );
-
-      const objLeft = obj.position - obj.width / 2;
-      const objRight = obj.position + obj.width / 2;
-      if (objRight > xStartOffset && objLeft < length - xEndOffset) {
-        const holePath = new Path();
-        const xStart = Math.max(xStartOffset, objLeft);
-        const xEnd = Math.min(length - xEndOffset, objRight);
-        const yStart = clampedElevation;
-        const yEnd = clampedElevation + clampedH;
-
-        holePath.moveTo(xStart, yStart);
-        holePath.lineTo(xStart, yEnd);
-        holePath.lineTo(xEnd, yEnd);
-        holePath.lineTo(xEnd, yStart);
-        holePath.closePath();
-
-        shape.holes.push(holePath);
-      }
+      return {
+        xStart: obj.position - obj.width / 2,
+        xEnd: obj.position + obj.width / 2,
+        yStart: clampedElevation,
+        yEnd: clampedElevation + clampedH,
+      };
     });
 
-    return shape;
-  };
+    if (mode === 'sheathing') {
+      if (wallCovers.internal.material !== 'none') {
+        const config: SideCoverConfig = wallCovers.internal;
+        const isPanel = config.material.startsWith('osb') || config.material === 'plasterboard';
+        const sheetW = config.length;
+        const sheetH = config.width;
+        const gap = isPanel ? 0.003 : (config.gap || 0.01);
+        const numRows = Math.ceil(maxWallHeight / (sheetH + gap));
 
-  const getRoofPlanes = (): RoofHalfPlane[] => {
-    if (!(isTopFloor && !hasRoofFloor)) {
-      return [{ slope: 0, intercept: wallBaseHeight }];
-    }
-    const tanA = Math.tan((roof.inclination * Math.PI) / 180);
-    const halfGableW = dimensions.width / 2 + outerWallThickness / 2;
-    if (roof.type === 'flat') {
-      return [{ slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA }];
-    }
-    return [
-      { slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA },
-      { slope: ux * tanA, intercept: floorHeight + (halfGableW + startX) * tanA },
-    ];
-  };
+        let planes: RoofHalfPlane[];
+        if (!(isTopFloor && !hasRoofFloor)) {
+          planes = [{ slope: 0, intercept: wallBaseHeight }];
+        } else {
+          const tanA = Math.tan((roof.inclination * Math.PI) / 180);
+          const halfGableW = dimensions.width / 2 + outerWallThickness / 2;
+          planes =
+            roof.type === 'flat'
+              ? [{ slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA }]
+              : [
+                  { slope: -ux * tanA, intercept: floorHeight + (halfGableW - startX) * tanA },
+                  { slope: ux * tanA, intercept: floorHeight + (halfGableW + startX) * tanA },
+                ];
+        }
 
-  const openingRects: Rect2D[] = wall.subObjects.map((obj) => {
-    const localH = getWallHeightAt(obj.position);
-    const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
-      obj,
-      localH,
-      wall.timberSize.thickness,
-      topPlateCount
-    );
-    return {
-      xStart: obj.position - obj.width / 2,
-      xEnd: obj.position + obj.width / 2,
-      yStart: clampedElevation,
-      yEnd: clampedElevation + clampedH,
-    };
-  });
+        const extrudeOpts: { depth: number; bevelEnabled: false } = { depth: lining, bevelEnabled: false };
+        const baseShapes: { keySuffix: string; extrudeArgs: [Shape, { depth: number; bevelEnabled: false }] }[] = [];
 
-  const createPanelShapes = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
-    const planes = getRoofPlanes();
-    const subRects = subtractOpeningsFromRect(
-      { xStart, xEnd, yStart, yEnd: yStart + yHeight },
-      openingRects
-    );
-    const shapes: Shape[] = [];
-    for (const rect of subRects) {
-      const poly = clipRectToRoofPlanes(rect.xStart, rect.xEnd, rect.yStart, rect.yEnd, planes);
-      if (!poly) continue;
-      const shape = new Shape();
-      shape.moveTo(poly[0][0], poly[0][1]);
-      for (let i = 1; i < poly.length; i++) {
-        shape.lineTo(poly[i][0], poly[i][1]);
+        for (let r = 0; r < numRows; r++) {
+          const py = r * (sheetH + gap);
+          if (py >= maxWallHeight - 0.01) break;
+          const ph = Math.min(sheetH, maxWallHeight - py);
+          const xOffset = isPanel ? (r % 2) * (sheetW / 2) : 0;
+          let px = -xOffset;
+          let panelIdx = 0;
+
+          while (px < length) {
+            const xStart = Math.max(0, px);
+            const xEnd = Math.min(length, px + sheetW);
+
+            if (xEnd - xStart > 0.02) {
+              const subRects = subtractOpeningsFromRect(
+                { xStart, xEnd, yStart: py, yEnd: py + ph },
+                openingRects
+              );
+              subRects.forEach((rect, subIdx) => {
+                const poly = clipRectToRoofPlanes(rect.xStart, rect.xEnd, rect.yStart, rect.yEnd, planes);
+                if (!poly) return;
+                const shape = new Shape();
+                shape.moveTo(poly[0][0], poly[0][1]);
+                for (let i = 1; i < poly.length; i++) {
+                  shape.lineTo(poly[i][0], poly[i][1]);
+                }
+                shape.closePath();
+                baseShapes.push({
+                  keySuffix: `${r}-${panelIdx}-${subIdx}`,
+                  extrudeArgs: [shape, extrudeOpts],
+                });
+              });
+            }
+            px += sheetW + gap;
+            panelIdx++;
+          }
+        }
+
+        for (const layer of layerSpecs) {
+          const zNudge = layer.suffix === 'left' ? -0.0015 : 0.0015;
+          sheathingMap.set(
+            layer.suffix,
+            baseShapes.map((b) => ({
+              key: `${wallId}-${layer.suffix}-${b.keySuffix}`,
+              zOffset: layer.zOffset + zNudge,
+              extrudeArgs: b.extrudeArgs,
+            }))
+          );
+        }
       }
-      shape.closePath();
-      shapes.push(shape);
+      return { internalLayers: layerSpecs, solidExtrudeArgs: null, sheathingPanelsByLayer: sheathingMap };
     }
-    return shapes;
-  };
+
+    const shape = new Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(length, 0);
+    shape.lineTo(length, localHeightAt(length));
+    if (hasRidgePeak) {
+      shape.lineTo(ridgePeakLx, localHeightAt(ridgePeakLx));
+    }
+    shape.lineTo(0, localHeightAt(0));
+    shape.closePath();
+
+    for (const rect of openingRects) {
+      if (rect.xEnd > 0 && rect.xStart < length) {
+        const holePath = new Path();
+        const xStart = Math.max(0, rect.xStart);
+        const xEnd = Math.min(length, rect.xEnd);
+        holePath.moveTo(xStart, rect.yStart);
+        holePath.lineTo(xStart, rect.yEnd);
+        holePath.lineTo(xEnd, rect.yEnd);
+        holePath.lineTo(xEnd, rect.yStart);
+        holePath.closePath();
+        shape.holes.push(holePath);
+      }
+    }
+
+    const extrudeArgs: [Shape, { depth: number; bevelEnabled: false }] = [
+      shape,
+      { depth: lining, bevelEnabled: false },
+    ];
+    return { internalLayers: layerSpecs, solidExtrudeArgs: extrudeArgs, sheathingPanelsByLayer: sheathingMap };
+  }, [
+    wall,
+    wallId,
+    startX,
+    length,
+    ux,
+    dimensions,
+    roof,
+    outerWallThickness,
+    floorHeight,
+    wallBaseHeight,
+    hasRoofFloor,
+    isTopFloor,
+    topPlateCount,
+    hasRidgePeak,
+    ridgePeakLx,
+    maxWallHeight,
+    wallCovers.internal,
+    mode,
+  ]);
+
+  if (length < 0.05) return null;
 
   return (
     <group position={[startX, floorY, startZ]} rotation={[0, rotationY, 0]}>
-      {uiState.seeThroughMode !== 'studsOnly' && (() => {
-        const mode = uiState.seeThroughMode;
-        const { width: timberWidth } = wall.timberSize;
-        const lining = wall.liningThickness;
-
-        const layers = [
-          {
-            suffix: 'left',
-            zOffset: -timberWidth / 2 - lining,
-            depth: lining,
-            color: '#e6e6e6',
-            opacity: mode === 'seeThrough' ? 0.5 : 1.0,
-          },
-          {
-            suffix: 'right',
-            zOffset: timberWidth / 2,
-            depth: lining,
-            color: '#e6e6e6',
-            opacity: mode === 'seeThrough' ? 0.5 : 1.0,
-          }
-        ];
-
-        const renderSheathingPanels = (layer: InternalLayerSpec, config: SideCoverConfig) => {
-          const panels: React.ReactNode[] = [];
-          const isPanel = config.material.startsWith('osb') || config.material === 'plasterboard';
-          const sheetW = config.length; 
-          const sheetH = config.width;   
-          const gap = isPanel ? 0.003 : (config.gap || 0.01);
-
-          const maxH = maxWallHeight;
-          const numRows = Math.ceil(maxH / (sheetH + gap));
-
-          const layerColor = isSelected ? '#ff8c00' : (
-            config.material === 'plasterboard' ? '#eeeeee' : (
-              config.material.startsWith('osb') ? '#bfa37a' : '#8b5a2b'
-            )
-          );
-
-          for (let r = 0; r < numRows; r++) {
-            const py = r * (sheetH + gap);
-            if (py >= maxH - 0.01) break;
-            const ph = Math.min(sheetH, maxH - py);
-
-            const xOffset = isPanel ? (r % 2) * (sheetW / 2) : 0;
-            let px = -xOffset;
-            let panelIdx = 0;
-
-            while (px < length) {
-              const xStart = Math.max(0, px);
-              const xEnd = Math.min(length, px + sheetW);
-
-              if (xEnd - xStart > 0.02) {
-                const shapes = createPanelShapes(xStart, xEnd, py, ph);
-                const zNudge = layer.suffix === 'left' ? -0.0015 : 0.0015;
-                shapes.forEach((shape, subIdx) => {
-                  panels.push(
-                    <mesh
-                      key={`${wallId}-${layer.suffix}-${r}-${panelIdx}-${subIdx}`}
-                      position={[0, 0, layer.zOffset + zNudge]}
-                      castShadow
-                      receiveShadow
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        selectObject(wallId, 'wall');
-                      }}
-                    >
-                      <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
-                      <meshStandardMaterial
-                        color={layerColor}
-                        roughness={0.7}
-                        transparent={false}
-                        opacity={1.0}
-                        depthWrite={true}
-                      />
-                    </mesh>
-                  );
-                });
-              }
-              px += sheetW + gap;
-              panelIdx++;
-            }
-          }
-          return panels;
-        };
+      {mode !== 'studsOnly' && (() => {
+        const coverColor = isSelected
+          ? '#ff8c00'
+          : wallCovers.internal.material === 'plasterboard'
+            ? '#eeeeee'
+            : wallCovers.internal.material.startsWith('osb')
+              ? '#bfa37a'
+              : '#8b5a2b';
 
         return (
           <group>
-            {layers.filter(l => l.depth > 0.001).map((layer) => {
+            {internalLayers.filter((l) => l.depth > 0.001).map((layer) => {
               if (mode === 'sheathing') {
-                if (wallCovers.internal.material !== 'none') {
-                  return <group key={layer.suffix}>{renderSheathingPanels(layer, wallCovers.internal)}</group>;
-                }
-                return null;
+                const panels = sheathingPanelsByLayer.get(layer.suffix);
+                if (!panels) return null;
+                return (
+                  <group key={layer.suffix}>
+                    {panels.map((p) => (
+                      <mesh
+                        key={p.key}
+                        position={[0, 0, p.zOffset]}
+                        castShadow
+                        receiveShadow
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectObject(wallId, 'wall');
+                        }}
+                      >
+                        <extrudeGeometry args={p.extrudeArgs} />
+                        <meshStandardMaterial
+                          color={coverColor}
+                          roughness={0.7}
+                          transparent={false}
+                          opacity={1.0}
+                          depthWrite={true}
+                        />
+                      </mesh>
+                    ))}
+                  </group>
+                );
               }
 
+              if (!solidExtrudeArgs) return null;
               const layerColor = isSelected ? '#ff8c00' : layer.color;
               const baseOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
               const isTransparent = mode === 'seeThrough';
               const layerOpacity = isTransparent && isHovered ? baseOpacity * 0.25 : baseOpacity;
-              const shape = createInternalWallShape(0, 0);
 
               return (
                 <mesh
@@ -307,7 +343,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                     setIsHovered(false);
                   }}
                 >
-                  <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
+                  <extrudeGeometry args={solidExtrudeArgs} />
                   <meshStandardMaterial
                     color={layerColor}
                     roughness={0.7}
