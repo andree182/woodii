@@ -468,13 +468,13 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               ]
             }
           ],
-          internalWalls: [],
-          floorOpening: { x: 1.45, z: -0.45, width: 0.9, depth: 1.4 }
+          internalWalls: []
         },
         {
           id: 'floor-1',
           level: 1,
           height: 2.0,
+          floorOpening: { x: 1.75, z: -0.25, width: 0.85, depth: 1.6 },
           walls: [
             {
               id: 'wall-front',
@@ -571,7 +571,7 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               end: [3.09, 3.0],
               thickness: 0.18,
               subObjects: [
-                { id: 'door-house-main', type: 'door', position: 1.45, width: 1.0, height: 2.0, color: '#3e2723' },
+                { id: 'door-house-main', type: 'door', position: 1.94, width: 1.0, height: 2.0, color: '#3e2723' },
                 { id: 'window-house-front-0', type: 'window', position: 4.35, width: 1.6, height: 1.3, elevation: 0.8, color: '#ffffff' }
               ]
             },
@@ -601,8 +601,8 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               end: [-3.0, 2.91],
               thickness: 0.18,
               subObjects: [
-                { id: 'window-house-left-0a', type: 'window', position: 1.45, width: 0.8, height: 1.0, elevation: 1.1, color: '#ffffff' },
-                { id: 'window-house-left-0b', type: 'window', position: 4.35, width: 0.8, height: 1.1, elevation: 0.95, color: '#ffffff' }
+                { id: 'window-house-left-0a', type: 'window', position: 0.73, width: 0.75, height: 0.9, elevation: 1.2, color: '#ffffff' },
+                { id: 'window-house-left-0b', type: 'window', position: 3.46, width: 0.9, height: 1.15, elevation: 0.95, color: '#ffffff' }
               ]
             }
           ],
@@ -614,26 +614,26 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               timberSize: { thickness: 0.04, width: 0.09 },
               liningThickness: 0.0125,
               subObjects: [
-                { id: 'door-house-living', type: 'door', position: 4.5, width: 0.9, height: 2.0, color: '#d2b48c' }
+                { id: 'door-house-living', type: 'door', position: 4.41, width: 0.9, height: 2.0, color: '#d2b48c' }
               ]
             },
             {
               id: 'internal-floor-0-bath',
-              start: [-2.91, -0.2],
-              end: [-0.35, -0.2],
+              start: [-2.91, -1.45],
+              end: [-0.35, -1.45],
               timberSize: { thickness: 0.04, width: 0.07 },
               liningThickness: 0.0125,
               subObjects: [
-                { id: 'door-house-bath-0', type: 'door', position: 1.55, width: 0.8, height: 2.0, color: '#d2b48c' }
+                { id: 'door-house-bath-0', type: 'door', position: 1.76, width: 0.8, height: 2.0, color: '#d2b48c' }
               ]
             }
-          ],
-          floorOpening: { x: -1.85, z: 0.95, width: 1.0, depth: 1.8 }
+          ]
         },
         {
           id: 'floor-1',
           level: 1,
           height: 2.5,
+          floorOpening: { x: -2.25, z: 0.55, width: 1.0, depth: 2.3 },
           walls: [
             {
               id: 'wall-front',
@@ -641,7 +641,7 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               end: [3.09, 3.0],
               thickness: 0.18,
               subObjects: [
-                { id: 'window-house-front-1a', type: 'window', position: 1.6, width: 1.2, height: 1.15, elevation: 0.9, color: '#ffffff' },
+                { id: 'window-house-front-1a', type: 'window', position: 1.75, width: 1.1, height: 1.15, elevation: 0.9, color: '#ffffff' },
                 { id: 'window-house-front-1b', type: 'window', position: 4.5, width: 1.4, height: 1.15, elevation: 0.9, color: '#ffffff' }
               ]
             },
@@ -671,7 +671,7 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               end: [-3.0, 2.91],
               thickness: 0.18,
               subObjects: [
-                { id: 'window-house-left-1', type: 'window', position: 4.0, width: 0.9, height: 1.1, elevation: 0.95, color: '#ffffff' }
+                { id: 'window-house-left-1', type: 'window', position: 3.46, width: 0.9, height: 1.15, elevation: 0.95, color: '#ffffff' }
               ]
             }
           ],
@@ -683,8 +683,8 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
               timberSize: { thickness: 0.04, width: 0.09 },
               liningThickness: 0.0125,
               subObjects: [
-                { id: 'door-house-bed-2', type: 'door', position: 1.8, width: 0.85, height: 2.0, color: '#d2b48c' },
-                { id: 'door-house-bed-1', type: 'door', position: 4.1, width: 0.85, height: 2.0, color: '#d2b48c' }
+                { id: 'door-house-bed-2', type: 'door', position: 2.11, width: 0.85, height: 2.0, color: '#d2b48c' },
+                { id: 'door-house-bed-1', type: 'door', position: 4.16, width: 0.85, height: 2.0, color: '#d2b48c' }
               ]
             },
             {
@@ -697,12 +697,12 @@ export const DEMO_PROJECTS: { [key: string]: { name: string; project: DemoProjec
             },
             {
               id: 'internal-floor-1-bath',
-              start: [-2.91, -0.45],
-              end: [-0.35, -0.45],
+              start: [-2.91, -1.45],
+              end: [-0.35, -1.45],
               timberSize: { thickness: 0.04, width: 0.07 },
               liningThickness: 0.0125,
               subObjects: [
-                { id: 'door-house-bath-1', type: 'door', position: 1.6, width: 0.8, height: 2.0, color: '#d2b48c' }
+                { id: 'door-house-bath-1', type: 'door', position: 1.76, width: 0.8, height: 2.0, color: '#d2b48c' }
               ]
             }
           ]

@@ -560,16 +560,21 @@ describe('Issues Verification Suite', () => {
     expect(DEMO_PROJECTS.cabin_35x5_saddle.project.roof.type).toBe('saddle');
     expect(DEMO_PROJECTS.cabin_35x5_saddle.project.roof.hasRoofFloor).toBe(true);
 
-    // 6x6 complete house: 2 floors with inner rooms
-    expect(DEMO_PROJECTS.complete_house_6x6.project.dimensions.width).toBe(6.0);
-    expect(DEMO_PROJECTS.complete_house_6x6.project.dimensions.depth).toBe(6.0);
-    expect(DEMO_PROJECTS.complete_house_6x6.project.floors.length).toBe(2);
-    expect((DEMO_PROJECTS.complete_house_6x6.project.floors[0].internalWalls || []).length).toBeGreaterThan(1);
-    expect((DEMO_PROJECTS.complete_house_6x6.project.floors[1].internalWalls || []).length).toBeGreaterThan(2);
+    // 6x6 complete house: 2 floors with inner rooms and 2nd-floor staircase opening on floor-1
+    const house = DEMO_PROJECTS.complete_house_6x6.project;
+    expect(house.dimensions.width).toBe(6.0);
+    expect(house.dimensions.depth).toBe(6.0);
+    expect(house.floors.length).toBe(2);
+    expect(house.floors[0].floorOpening).toBe(undefined);
+    expect(house.floors[1].floorOpening).toBeDefined();
+    expect((house.floors[0].internalWalls || []).length).toBeGreaterThan(1);
+    expect((house.floors[1].internalWalls || []).length).toBeGreaterThan(2);
 
-    // Adjusted tiny house: 2m sleeping top floor + generous windows
+    // Adjusted tiny house: 2m sleeping top floor + staircase opening on floor-1 + generous windows
     const tiny = DEMO_PROJECTS.tiny_house.project;
     expect(tiny.floors.length).toBe(2);
+    expect(tiny.floors[0].floorOpening).toBe(undefined);
+    expect(tiny.floors[1].floorOpening).toBeDefined();
     expect(tiny.floors[1].height).toBe(2.0);
     const tinyWindows = tiny.floors
       .flatMap((f) => f.walls)
