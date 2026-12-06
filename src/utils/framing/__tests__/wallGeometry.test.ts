@@ -1,16 +1,20 @@
 import { describe, it, expect } from './testUtils';
 import {
+  DEFAULT_FLOOR_HEIGHT,
   JOIST_HEIGHT,
   clampOpeningRect,
   clampSubObject,
   clipLineToRoomBounds,
   clipRectToRoofPlanes,
+  getFloorBaseElevation,
   getInteriorRoomBounds,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
+  getTotalBuildingWallHeight,
 } from '../../wallGeometry';
 import { generateWalls } from '../wallGenerator';
 import { generateFloorJoists } from '../floorGenerator';
+import { generateRoof } from '../roofGenerator';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 
@@ -313,18 +317,37 @@ describe('Wall Geometry & Framing Invariants', () => {
     }
   });
 
-  it('connects internal partition framing flush to outer wall framing across inner lining and adds T-junction studs', () => {
+  it('connects internal partition framing symmetrically flush to outer walls without protruding or creating double studs', () => {
     const wallLayers = { outer: 0.02, middle: 0.10, inner: 0.05 };
     const state = makeProjectState({ wallLayers });
     const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, wallLayers);
-    // Z = 0.9m is clear of the default 1.0m side window centered at Z = 0 on wall-right
-    const clipped = clipLineToRoomBounds(0, 0.9, 0, limitX, limitZ);
+    const halfFrameX = limitX + wallLayers.inner;
+    const halfFrameZ = limitZ + wallLayers.inner;
+    const clippedX = clipLineToRoomBounds(0, 0.9, 0, limitX, limitZ);
+    const clippedZ = clipLineToRoomBounds(-0.8, 0, Math.PI / 2, limitX, limitZ);
 
     state.floors[0].internalWalls = [
       {
-        id: 'internal-floor-0-1',
-        start: clipped.start,
-        end: clipped.end,
+        id: 'internal-floor-0-x',
+        start: clippedX.start,
+        end: clippedX.end,
+        timberSize: { thickness: 0.04, width: 0.07 },
+        liningThickness: 0.0125,
+        subObjects: [],
+      },
+      {
+        id: 'internal-floor-0-z',
+        start: clippedZ.start,
+        end: clippedZ.end,
+        timberSize: { thickness: 0.04, width: 0.07 },
+        liningThickness: 0.0125,
+        subObjects: [],
+      },
+      // T-junction partition terminating against internal-floor-0-x at (-0.2, 0.9) and wall-back at (-0.2, -limitZ)
+      {
+        id: 'internal-floor-0-t',
+        start: [-0.2, -limitZ],
+        end: [-0.2, 0.9],
         timberSize: { thickness: 0.04, width: 0.07 },
         liningThickness: 0.0125,
         subObjects: [],
@@ -332,19 +355,132 @@ describe('Wall Geometry & Framing Invariants', () => {
     ];
 
     const members = generateWalls(state);
-    const intTopPlate = members.find(
-      (m) => m.wallId === 'internal-floor-0-1' && m.id.includes('wall-top-plate-1')
-    )!;
 
-    // Outer wall inner framing face is at ±(limitX + inner)
-    const expectedFrameSpan = 2 * (limitX + wallLayers.inner);
-    expect(intTopPlate.size[0]).toBeCloseTo(expectedFrameSpan, 4);
+    // 1. No unwanted T-junction double studs are created anywhere
+    expect(members.filter((m) => m.id.includes('tjunction')).length).toBe(0);
 
-    // Both left and right outer walls must receive 2 T-junction backing studs where the partition connects
-    const leftTJunction = members.filter((m) => m.wallId === 'wall-left' && m.id.includes('tjunction'));
-    const rightTJunction = members.filter((m) => m.wallId === 'wall-right' && m.id.includes('tjunction'));
-    expect(leftTJunction.length).toBe(2);
-    expect(rightTJunction.length).toBe(2);
+    // 2. X-aligned partition butts symmetrically flush at ±halfFrameX with 0 protrusion
+    const xTop = members.find((m) => m.wallId === 'internal-floor-0-x' && m.id.includes('wall-top-plate-1'))!;
+    expect(xTop.position[0] - xTop.size[0] / 2).toBeCloseTo(-halfFrameX, 4);
+    expect(xTop.position[0] + xTop.size[0] / 2).toBeCloseTo(halfFrameX, 4);
+    // Top of internal wall matches outer wall double top plating exactly (2.4 - 0.14 = 2.26m)
+    expect(xTop.position[1] + xTop.size[1] / 2).toBeCloseTo(2.4 - JOIST_HEIGHT, 4);
+
+    // 3. Z-aligned partition butts symmetrically flush at ±halfFrameZ with 0 protrusion
+    const zTop = members.find((m) => m.wallId === 'internal-floor-0-z' && m.id.includes('wall-top-plate-1'))!;
+    expect(zTop.position[2] - zTop.size[0] / 2).toBeCloseTo(-halfFrameZ, 4);
+    expect(zTop.position[2] + zTop.size[0] / 2).toBeCloseTo(halfFrameZ, 4);
+
+    // 4. T-junction partition stops flush at host internal wall's stud face (0.9 - 0.07/2 = 0.865) instead of protruding to centerline
+    const tTop = members.find((m) => m.wallId === 'internal-floor-0-t' && m.id.includes('wall-top-plate-1'))!;
+    expect(tTop.position[2] - tTop.size[0] / 2).toBeCloseTo(-halfFrameZ, 4);
+    expect(tTop.position[2] + tTop.size[0] / 2).toBeCloseTo(0.9 - 0.07 / 2, 4);
+
+    // 5. When hasRoofFloor is false (vaulted), sloped internal wall reaches roof without protruding horizontally into outer walls
+    const vaulted = makeProjectState({
+      wallLayers,
+      roof: {
+        type: 'saddle',
+        inclination: 25,
+        overhang: 0.3,
+        hasRoofFloor: false,
+        thickness: 0.14,
+        constructionWidth: 0.1,
+      },
+    });
+    vaulted.floors[0].internalWalls = [
+      {
+        id: 'internal-vaulted-x',
+        start: clippedX.start,
+        end: clippedX.end,
+        timberSize: { thickness: 0.04, width: 0.07 },
+        liningThickness: 0.0125,
+        subObjects: [],
+      },
+    ];
+    const vaultedMembers = generateWalls(vaulted).filter((m) => m.wallId === 'internal-vaulted-x');
+    expect(vaultedMembers.filter((m) => m.id.includes('top-plate-2')).length).toBe(0);
+    for (const m of vaultedMembers) {
+      const rz = m.rotation[2];
+      const halfSpanX = (m.size[0] / 2) * Math.abs(Math.cos(rz)) + (m.size[1] / 2) * Math.abs(Math.sin(rz));
+      if (m.position[0] - halfSpanX < -halfFrameX - 1e-3 || m.position[0] + halfSpanX > halfFrameX + 1e-3) {
+        throw new Error(`Vaulted internal member ${m.id} protrudes into outer wall: [${m.position[0] - halfSpanX}, ${m.position[0] + halfSpanX}] vs ±${halfFrameX}`);
+      }
+    }
+  });
+
+  it('supports per-floor height overrides (default 2.6m) and adjustable floor joist height across walls, floors, and roof', () => {
+    expect(DEFAULT_FLOOR_HEIGHT).toBeCloseTo(2.6, 4);
+    const base = makeProjectState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },
+      structuralConfig: { wallBlocking: false, floorBlocking: false, floorJoistHeight: 0.22 },
+    });
+    // Add a shorter 2nd floor (1.9m) under the roof
+    base.floors = [
+      { ...base.floors[0], height: 2.6 },
+      {
+        id: 'floor-1',
+        level: 1,
+        height: 1.9,
+        walls: createOuterWalls(4.0, 3.0, 0.15, 1),
+        internalWalls: [],
+      },
+    ];
+
+    expect(getFloorBaseElevation(base.floors, 0, base.dimensions)).toBeCloseTo(0, 4);
+    expect(getFloorBaseElevation(base.floors, 1, base.dimensions)).toBeCloseTo(2.6, 4);
+    expect(getTotalBuildingWallHeight(base.floors, base.dimensions)).toBeCloseTo(4.5, 4);
+
+    const floorMembers = generateFloorJoists(base);
+    const wallMembers = generateWalls(base);
+    const roofMembers = generateRoof(base);
+
+    // Every floor joist must use the custom 0.22m joist height
+    const rim0 = floorMembers.find((m) => m.id === 'floor-rim-front-0')!;
+    const rim1 = floorMembers.find((m) => m.id === 'floor-rim-front-1')!;
+    const rim2 = floorMembers.find((m) => m.id === 'floor-rim-front-2')!;
+    expect(rim0.size[1]).toBeCloseTo(0.22, 4);
+    expect(rim1.position[1] + rim1.size[1] / 2).toBeCloseTo(2.6, 4);
+    expect(rim1.position[1] - rim1.size[1] / 2).toBeCloseTo(2.6 - 0.22, 4);
+    expect(rim2.position[1] + rim2.size[1] / 2).toBeCloseTo(4.5, 4);
+    expect(rim2.position[1] - rim2.size[1] / 2).toBeCloseTo(4.5 - 0.22, 4);
+
+    // Floor 0 walls must stop cleanly under Floor 1 joists (2.6 - 0.22 = 2.38m)
+    const f0TopPlate = wallMembers.find((m) => m.floorId === 'floor-0' && m.id.includes('wall-top-plate-1'))!;
+    expect(f0TopPlate.position[1] + f0TopPlate.size[1] / 2).toBeCloseTo(2.38, 4);
+
+    // Floor 1 walls start at 2.6m and stop cleanly under roof floor joists (4.5 - 0.22 = 4.28m)
+    const f1BottomPlate = wallMembers.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-bottom-plate'))!;
+    const f1TopPlate = wallMembers.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-top-plate-1'))!;
+    expect(f1BottomPlate.position[1] - f1BottomPlate.size[1] / 2).toBeCloseTo(2.6, 4);
+    expect(f1TopPlate.position[1] + f1TopPlate.size[1] / 2).toBeCloseTo(4.28, 4);
+
+    // Ridge beam sits at the cumulative total height (4.5m + gable rise)
+    const ridge = roofMembers.find((m) => m.id === 'roof-ridge-beam')!;
+    const expectedRidgeBase = 4.5 + (4.0 / 2 + 0.15 / 2) * Math.tan((25 * Math.PI) / 180);
+    expect(ridge.position[1] - ridge.size[1] / 2).toBeCloseTo(expectedRidgeBase, 4);
+
+    // Supports knee-wall loft floors down to 0.3m without negative stud heights
+    const lowLoft = makeProjectState({
+      dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.6 },
+      roof: { ...base.roof, hasRoofFloor: false },
+    });
+    lowLoft.floors = [
+      { ...lowLoft.floors[0], height: 2.6 },
+      {
+        id: 'floor-1',
+        level: 1,
+        height: 0.3,
+        walls: createOuterWalls(4.0, 3.0, 0.15, 1),
+        internalWalls: [],
+      },
+    ];
+    expect(getTotalBuildingWallHeight(lowLoft.floors, lowLoft.dimensions)).toBeCloseTo(2.9, 4);
+    const lowLoftWalls = generateWalls(lowLoft).filter((m) => m.floorId === 'floor-1');
+    expect(lowLoftWalls.length).toBeGreaterThan(4);
+    for (const m of lowLoftWalls) {
+      expect(m.size[1]).toBeGreaterThan(0.01);
+    }
   });
 
   it('clips sheathing boards and OSB sheets cleanly at sloped roof ends without protruding or forming full-width triangles', () => {

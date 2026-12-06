@@ -1,12 +1,14 @@
-import { InternalWall, ProjectState, SubObject, Wall } from '../../types';
+import { InternalWall, ProjectState, SubObject } from '../../types';
 import { FramingMember, getWallLayers } from '../framingEngine';
 import {
   DEFAULT_LUMBER_THICKNESS,
   HEADER_THICKNESS,
-  JOIST_HEIGHT,
   clampSubObjectVertical,
+  getFloorBaseElevation,
+  getFloorHeight,
   getFloorWallBaseHeight,
   getInteriorRoomBounds,
+  getJoistHeight,
   getOuterWallHeightBounds,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
@@ -127,7 +129,9 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
     const avgY = (y1 + y2) / 2;
     const slopeAngle = Math.atan2(y2 - y1, segSpan);
     const cosSlope = Math.cos(slopeAngle) || 1;
-    const plateLen = (segSpan + extraSpan) / cosSlope;
+    // Account for tilted box thickness so rotated top-plate corners never protrude past [segStart, segEnd]
+    const slopeCornerTrim = Math.abs(slopeAngle) > 1e-4 ? lumberThickness * Math.abs(Math.sin(slopeAngle)) : 0;
+    const plateLen = Math.max(0.02, (segSpan + extraSpan - slopeCornerTrim) / cosSlope);
 
     members.push({
       id: `${idPrefix}-${suffix}-${floorId}-${wallId}-${segStart.toFixed(2)}`,
@@ -399,103 +403,140 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
 }
 
 /**
- * Computes T-junction backing stud positions along a host wall (outer or internal)
- * wherever an internal partition wall endpoint meets it, so the partition wall
- * fastens directly into solid structural wood with drywall nailer flanges.
+ * Computes exact local [frameStart, frameEnd] bounds for an internal partition wall so its framing:
+ * - Extends cleanly through the outer wall's `inner` lining to butt flush wood-to-wood against
+ *   outer wall framing (±halfFrameX, ±halfFrameZ) without ever protruding into the outer wall.
+ * - Pulls back by `other.timberSize.width / 2` when terminating against another internal partition's
+ *   centerline so it butts flush against the host partition's framing without overlapping it.
  */
-function computeTJunctionStudsOnOuterWall(
-  wall: Wall,
-  internalWalls: InternalWall[],
+function computeInternalWallFrameBounds(
+  wall: InternalWall,
+  allInternalWalls: InternalWall[],
   limitX: number,
   limitZ: number,
-  lumberThickness: number
-): { idSuffix: string; x: number }[] {
-  const result: { idSuffix: string; x: number }[] = [];
+  inner: number
+): { frameStart: number; frameEnd: number } {
   const [sx, sz] = wall.start;
   const [ex, ez] = wall.end;
-  const len = Math.hypot(ex - sx, ez - sz);
-  if (len < 0.05) return result;
-  const ux = (ex - sx) / len;
-  const uz = (ez - sz) / len;
-  const tol = 0.03;
-
-  internalWalls.forEach((iw, iwIdx) => {
-    const endpoints: [number, number][] = [iw.start, iw.end];
-    endpoints.forEach(([px, pz], epIdx) => {
-      const touchesThisWall =
-        (wall.id === 'wall-front' && Math.abs(pz - limitZ) <= tol) ||
-        (wall.id === 'wall-back' && Math.abs(pz - -limitZ) <= tol) ||
-        (wall.id === 'wall-right' && Math.abs(px - limitX) <= tol) ||
-        (wall.id === 'wall-left' && Math.abs(px - -limitX) <= tol);
-
-      if (!touchesThisWall) return;
-
-      const lxHit = (px - sx) * ux + (pz - sz) * uz;
-      const halfOffset = Math.max(lumberThickness / 2, iw.timberSize.width / 2);
-      result.push(
-        { idSuffix: `tjunction-${iwIdx}-${epIdx}-a`, x: lxHit - halfOffset },
-        { idSuffix: `tjunction-${iwIdx}-${epIdx}-b`, x: lxHit + halfOffset }
-      );
-    });
-  });
-
-  return result;
-}
-
-function computeTJunctionStudsOnInternalWall(
-  hostWall: InternalWall,
-  allInternalWalls: InternalWall[],
-  lumberThickness: number
-): { idSuffix: string; x: number }[] {
-  const result: { idSuffix: string; x: number }[] = [];
-  const [sx, sz] = hostWall.start;
-  const [ex, ez] = hostWall.end;
   const dx = ex - sx;
   const dz = ez - sz;
-  const len = Math.hypot(dx, dz);
-  if (len < 0.05) return result;
-  const ux = dx / len;
-  const uz = dz / len;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.05) return { frameStart: 0, frameEnd: length };
 
-  allInternalWalls.forEach((iw, iwIdx) => {
-    if (iw.id === hostWall.id) return;
-    [iw.start, iw.end].forEach(([px, pz], epIdx) => {
-      const proj = (px - sx) * ux + (pz - sz) * uz;
-      if (proj < 0.05 || proj > len - 0.05) return;
-      const perpDist = Math.abs((px - sx) * -uz + (pz - sz) * ux);
-      if (perpDist <= hostWall.timberSize.width / 2 + hostWall.liningThickness + 0.03) {
-        const halfOffset = Math.max(lumberThickness / 2, iw.timberSize.width / 2);
-        result.push(
-          { idSuffix: `tjunction-${iwIdx}-${epIdx}-a`, x: proj - halfOffset },
-          { idSuffix: `tjunction-${iwIdx}-${epIdx}-b`, x: proj + halfOffset }
-        );
+  const ux = dx / length;
+  const uz = dz / length;
+  const halfFrameX = limitX + inner;
+  const halfFrameZ = limitZ + inner;
+  const halfDepth = wall.timberSize.width / 2;
+  // Half-depth offset projected along X and Z perpendicular to the wall axis
+  const cornerMarginX = halfDepth * Math.abs(uz);
+  const cornerMarginZ = halfDepth * Math.abs(ux);
+  const safeHalfX = Math.max(0.05, halfFrameX - cornerMarginX);
+  const safeHalfZ = Math.max(0.05, halfFrameZ - cornerMarginZ);
+
+  const tol = 0.03;
+
+  // Determine exact signed local coordinate adjustment at an endpoint touching an outer wall
+  const adjustForOuterWall = (px: number, pz: number, outUx: number, outUz: number): number | null => {
+    let bestExt: number | null = null;
+    if (outUx < -0.1 && Math.abs(px - -limitX) <= tol) {
+      // Pointing toward -X outer wall: reach -safeHalfX exactly
+      const ext = (px - -safeHalfX) / Math.abs(outUx);
+      bestExt = bestExt === null ? ext : Math.min(bestExt, ext);
+    } else if (outUx > 0.1 && Math.abs(px - limitX) <= tol) {
+      // Pointing toward +X outer wall: reach +safeHalfX exactly
+      const ext = (safeHalfX - px) / Math.abs(outUx);
+      bestExt = bestExt === null ? ext : Math.min(bestExt, ext);
+    }
+
+    if (outUz < -0.1 && Math.abs(pz - -limitZ) <= tol) {
+      const ext = (pz - -safeHalfZ) / Math.abs(outUz);
+      bestExt = bestExt === null ? ext : Math.min(bestExt, ext);
+    } else if (outUz > 0.1 && Math.abs(pz - limitZ) <= tol) {
+      const ext = (safeHalfZ - pz) / Math.abs(outUz);
+      bestExt = bestExt === null ? ext : Math.min(bestExt, ext);
+    }
+    return bestExt;
+  };
+
+  // Determine pullback if endpoint terminates on another internal wall's centerline
+  const adjustForHostInternalWall = (px: number, pz: number): number => {
+    let pullback = 0;
+    for (const other of allInternalWalls) {
+      if (other.id === wall.id) continue;
+      const odx = other.end[0] - other.start[0];
+      const odz = other.end[1] - other.start[1];
+      const olen = Math.hypot(odx, odz);
+      if (olen < 0.05) continue;
+      const oux = odx / olen;
+      const ouz = odz / olen;
+      const cross = Math.abs(ux * ouz - uz * oux);
+      if (cross < 0.15) continue; // nearly parallel
+      const proj = (px - other.start[0]) * oux + (pz - other.start[1]) * ouz;
+      if (proj < -tol || proj > olen + tol) continue;
+      const perpDist = Math.abs((px - other.start[0]) * -ouz + (pz - other.start[1]) * oux);
+      if (perpDist <= other.timberSize.width / 2 + tol) {
+        const needed = (other.timberSize.width / 2 - perpDist) / cross;
+        if (needed > pullback) pullback = needed;
       }
-    });
-  });
+    }
+    return pullback;
+  };
 
-  return result;
+  const outerStartExt = adjustForOuterWall(sx, sz, -ux, -uz);
+  let frameStart =
+    outerStartExt !== null ? -outerStartExt : adjustForHostInternalWall(sx, sz);
+
+  const outerEndExt = adjustForOuterWall(ex, ez, ux, uz);
+  let frameEnd =
+    outerEndExt !== null ? length + outerEndExt : length - adjustForHostInternalWall(ex, ez);
+
+  // Hard clamp both ends strictly inside outer wall inner framing box [-safeHalfX, +safeHalfX] × [-safeHalfZ, +safeHalfZ]
+  if (Math.abs(ux) > 1e-6) {
+    const tA = (-safeHalfX - sx) / ux;
+    const tB = (safeHalfX - sx) / ux;
+    frameStart = Math.max(frameStart, Math.min(tA, tB));
+    frameEnd = Math.min(frameEnd, Math.max(tA, tB));
+  }
+  if (Math.abs(uz) > 1e-6) {
+    const tA = (-safeHalfZ - sz) / uz;
+    const tB = (safeHalfZ - sz) / uz;
+    frameStart = Math.max(frameStart, Math.min(tA, tB));
+    frameEnd = Math.min(frameEnd, Math.max(tA, tB));
+  }
+
+  return { frameStart, frameEnd };
 }
 
 export function generateWalls(state: ProjectState): FramingMember[] {
   const members: FramingMember[] = [];
-  const { heightPerFloor } = state.dimensions;
   const totalFloors = state.floors.length;
   const { outer, middle, inner } = getWallLayers(state);
   const wallLz = (inner - outer) / 2;
   const wallBlocking = Boolean(state.structuralConfig?.wallBlocking);
+  const joistHeight = getJoistHeight(state.structuralConfig);
   const hasRoofFloor = isRoofFloorEnabled(state.roof);
   const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, { outer, middle, inner });
 
   state.floors.forEach((floor) => {
     const isTopFloor = floor.level === totalFloors - 1;
-    const wallYOffset = floor.level * heightPerFloor;
+    const floorHeight = getFloorHeight(floor, state.dimensions);
+    const wallYOffset = getFloorBaseElevation(state.floors, floor.level, state.dimensions);
     const floorInternalWalls = floor.internalWalls || [];
     const outerWallThickness = floor.walls[0]?.thickness ?? outer + middle + inner;
 
     // External walls
     floor.walls.forEach((wall) => {
       const length = Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]);
-      const bounds = getOuterWallHeightBounds(wall, floor.level, totalFloors, state.dimensions, state.roof);
+      const bounds = getOuterWallHeightBounds(
+        wall,
+        floor.level,
+        totalFloors,
+        state.dimensions,
+        state.roof,
+        floorHeight,
+        joistHeight
+      );
 
       let frameStart = 0;
       let frameEnd = length;
@@ -517,21 +558,10 @@ export function generateWalls(state: ProjectState): FramingMember[] {
         topPlate1Delta = 2 * middle;
       }
 
-      // Add T-junction backing studs wherever internal partition walls connect to this outer wall
-      extraStuds.push(
-        ...computeTJunctionStudsOnOuterWall(
-          wall,
-          floorInternalWalls,
-          limitX,
-          limitZ,
-          DEFAULT_LUMBER_THICKNESS
-        )
-      );
-
       if (isTopFloor && hasRoofFloor) {
-        // 1. Room wall framing stops below the attic/ceiling floor joists (`heightPerFloor - JOIST_HEIGHT`)
+        // 1. Room wall framing stops below the attic/ceiling floor joists (`floorHeight - joistHeight`)
         //    with standard horizontal double top plates so the ceiling floor frame lies ON TOP of them.
-        const roomWallHeight = heightPerFloor - JOIST_HEIGHT;
+        const roomWallHeight = floorHeight - joistHeight;
         generateSingleWallFraming(
           {
             floorId: floor.id,
@@ -559,9 +589,9 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           const wedgeHeightAt = (lx: number) => {
             if (bounds.isSloped && length > 0) {
               const fullY = bounds.hLeft + (lx / length) * (bounds.hRight - bounds.hLeft);
-              return Math.max(0, fullY - heightPerFloor);
+              return Math.max(0, fullY - floorHeight);
             }
-            return Math.max(0, bounds.wallBaseHeight - heightPerFloor);
+            return Math.max(0, bounds.wallBaseHeight - floorHeight);
           };
 
           if (Math.max(wedgeHeightAt(frameStart), wedgeHeightAt(frameEnd)) >= DEFAULT_LUMBER_THICKNESS * 2) {
@@ -578,7 +608,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
                 lumberThickness: DEFAULT_LUMBER_THICKNESS,
                 studDepth: middle,
                 wallLz,
-                wallYOffset: wallYOffset + heightPerFloor,
+                wallYOffset: wallYOffset + floorHeight,
                 getHeightAtX: wedgeHeightAt,
                 topPlateCount: 1,
                 topPlate1Delta: 0,
@@ -629,7 +659,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
     });
 
     // Internal partition walls
-    const internalBaseHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor, hasRoofFloor);
+    const internalBaseHeight = getFloorWallBaseHeight(floor.level, totalFloors, floorHeight, hasRoofFloor, joistHeight);
     const internalTopPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
 
     floorInternalWalls.forEach((wall) => {
@@ -640,34 +670,19 @@ export function generateWalls(state: ProjectState): FramingMember[] {
       const length = Math.hypot(dx, dz);
       if (length < 0.05) return;
       const ux = dx / length;
-      const uz = dz / length;
 
-      // Extend internal wall timber framing through the outer wall's `inner` lining
-      // whenever an endpoint meets an outer wall, so wood framing connects flush wood-to-wood!
-      const tol = 0.03;
-      let extStart = 0;
-      if (Math.abs(Math.abs(sx) - limitX) <= tol && Math.abs(ux) > 0.1) {
-        extStart = Math.max(extStart, inner / Math.abs(ux));
-      }
-      if (Math.abs(Math.abs(sz) - limitZ) <= tol && Math.abs(uz) > 0.1) {
-        extStart = Math.max(extStart, inner / Math.abs(uz));
-      }
-
-      let extEnd = 0;
-      if (Math.abs(Math.abs(ex) - limitX) <= tol && Math.abs(ux) > 0.1) {
-        extEnd = Math.max(extEnd, inner / Math.abs(ux));
-      }
-      if (Math.abs(Math.abs(ez) - limitZ) <= tol && Math.abs(uz) > 0.1) {
-        extEnd = Math.max(extEnd, inner / Math.abs(uz));
-      }
-
-      const frameStart = -extStart;
-      const frameEnd = length + extEnd;
+      const { frameStart, frameEnd } = computeInternalWallFrameBounds(
+        wall,
+        floorInternalWalls,
+        limitX,
+        limitZ,
+        inner
+      );
 
       const getInternalHeightAtX = (lx: number): number => {
         if (isTopFloor && !hasRoofFloor) {
           const wx = sx + lx * ux;
-          return getRoofUndersideLocalHeight(wx, state.dimensions, state.roof, outerWallThickness);
+          return getRoofUndersideLocalHeight(wx, state.dimensions, state.roof, outerWallThickness, floorHeight);
         }
         return internalBaseHeight;
       };
@@ -680,12 +695,6 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           peakLocalX = lxAtRidge;
         }
       }
-
-      const extraStuds = computeTJunctionStudsOnInternalWall(
-        wall,
-        floorInternalWalls,
-        wall.timberSize.thickness
-      );
 
       generateSingleWallFraming(
         {
@@ -704,7 +713,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           peakLocalX,
           topPlateCount: internalTopPlateCount,
           topPlate1Delta: 0,
-          extraStuds,
+          extraStuds: [],
           wallBlocking,
         },
         members
