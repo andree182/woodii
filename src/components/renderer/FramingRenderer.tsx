@@ -134,6 +134,33 @@ export default function FramingRenderer() {
           );
         }
 
+        // Render custom miter-cut profiles (e.g. diagonal truss braces cut flush to studs, floor, and rafters)
+        if (member.profilePoints && member.profilePoints.length >= 3) {
+          const depthZ = member.size[2];
+          const polyShape = new Shape();
+          polyShape.moveTo(member.profilePoints[0][0], member.profilePoints[0][1]);
+          for (let i = 1; i < member.profilePoints.length; i++) {
+            polyShape.lineTo(member.profilePoints[i][0], member.profilePoints[i][1]);
+          }
+          polyShape.closePath();
+
+          return (
+            <mesh
+              key={member.id}
+              position={[member.position[0], member.position[1], member.position[2] - depthZ / 2]}
+              rotation={[member.rotation[0], member.rotation[1], member.rotation[2]]}
+              castShadow
+              receiveShadow
+              onClick={handleClick}
+              onPointerOver={handlePointerOver}
+              onPointerOut={handlePointerOut}
+            >
+              <extrudeGeometry args={[polyShape, { depth: depthZ, bevelEnabled: false }]} />
+              <meshStandardMaterial color={memberColor} roughness={0.9} />
+            </mesh>
+          );
+        }
+
         // Special rendering for mitered rafters
         if (member.type === 'rafter') {
           const [width, height, thickness] = member.size;

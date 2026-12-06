@@ -10,6 +10,7 @@ export interface FramingMember {
   position: [number, number, number]; // Center in world coordinates [X, Y, Z]
   rotation: [number, number, number]; // Rotation angles [X, Y, Z] in radians
   size: [number, number, number];     // Size dimensions [width, height, depth]
+  profilePoints?: [number, number][]; // Optional local XY mitered polygon extruded along Z by size[2]
   floorId?: string;                   // Optional association to specific Floor
   wallId?: string;                    // Optional association to specific Wall
 }

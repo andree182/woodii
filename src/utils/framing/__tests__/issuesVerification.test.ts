@@ -323,22 +323,36 @@ describe('Issues Verification Suite', () => {
     for (const d of sturdyDiags) {
       // Must stay outside the empty rectangular attic room [-atticHalfW, +atticHalfW]
       expect(Math.abs(d.position[0])).toBeGreaterThan(atticHalfW);
-      // Verify all 4 corners stay above topElevation and strictly below rafter top plane
+      expect(d.profilePoints).toBeDefined();
+      expect(d.profilePoints!.length).toBeGreaterThan(3);
+
+      // Verify every vertex of the mitered plank stays strictly inside bounds AND hits the exact (studOuter, floor) corner
       const c = Math.cos(d.rotation[2]);
       const s = Math.sin(d.rotation[2]);
-      for (const lx of [-d.size[0] / 2, d.size[0] / 2]) {
-        for (const ly of [-d.size[1] / 2, d.size[1] / 2]) {
-          const wx = d.position[0] + lx * c - ly * s;
-          const wy = d.position[1] + lx * s + ly * c;
-          const roofTop = topElev + (halfGableW - Math.abs(wx)) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
-          if (wy < topElev - 0.002) {
-            throw new Error(`Sturdy attic diagonal ${d.id} drops below attic floor: ${wy} < ${topElev}`);
-          }
-          if (wy > roofTop + 0.002) {
-            throw new Error(`Sturdy attic diagonal ${d.id} protrudes through roof: ${wy} > ${roofTop}`);
-          }
+      const studOuterAbsX = atticHalfW + 0.09 / 2;
+      let hasCornerContact = false;
+      let studFaceVertices = 0;
+      for (const [lx, ly] of d.profilePoints!) {
+        const wx = d.position[0] + lx * c - ly * s;
+        const wy = d.position[1] + lx * s + ly * c;
+        const distStud = Math.abs(Math.abs(wx) - studOuterAbsX);
+        const distFloor = Math.abs(wy - topElev);
+        if (distStud < 0.002) studFaceVertices++;
+        if (distStud < 0.002 && distFloor < 0.002) hasCornerContact = true;
+        const roofTop = topElev + (halfGableW - Math.abs(wx)) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+        if (Math.abs(wx) < studOuterAbsX - 0.002) {
+          throw new Error(`Sturdy attic diagonal ${d.id} overlaps vertical stud: |wx|=${Math.abs(wx)} < ${studOuterAbsX}`);
+        }
+        if (wy < topElev - 0.002) {
+          throw new Error(`Sturdy attic diagonal ${d.id} drops below attic floor: ${wy} < ${topElev}`);
+        }
+        if (wy > roofTop + 0.002) {
+          throw new Error(`Sturdy attic diagonal ${d.id} protrudes through roof: ${wy} > ${roofTop}`);
         }
       }
+      // Mitered cut must bear flat along the vertical stud face (>= 2 vertices on stud face) AND fill the floor corner
+      expect(studFaceVertices).toBeGreaterThan(1);
+      expect(hasCornerContact).toBe(true);
     }
   });
 
@@ -370,20 +384,32 @@ describe('Issues Verification Suite', () => {
     const topElev = monoState.dimensions.heightPerFloor;
 
     // Flat roof slopes DOWN left-to-right (-angleRad); monopitch diagonals must slope UP left-to-right (+angle > 0)
-    for (const d of diagsOnOne) {
+    // and be miter-cut flush against both adjacent vertical studs!
+    const sortedStuds = [...studsOnOne].sort((a, b) => a.position[0] - b.position[0]);
+    diagsOnOne.forEach((d, k) => {
       expect(d.rotation[2]).toBeGreaterThan(0);
+      expect(d.profilePoints).toBeDefined();
       const c = Math.cos(d.rotation[2]);
       const s = Math.sin(d.rotation[2]);
-      for (const lx of [-d.size[0] / 2, d.size[0] / 2]) {
-        for (const ly of [-d.size[1] / 2, d.size[1] / 2]) {
-          const wx = d.position[0] + lx * c - ly * s;
-          const wy = d.position[1] + lx * s + ly * c;
-          const roofTop = topElev + (halfGableW - wx) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
-          if (wy < topElev - 0.002 || wy > roofTop + 0.002) {
-            throw new Error(`Monopitch diagonal ${d.id} out of bounds: wy=${wy} vs [${topElev}, ${roofTop}]`);
-          }
+      const leftFace = sortedStuds[k].position[0] + sortedStuds[k].size[0] / 2;
+      const rightFace = sortedStuds[k + 1].position[0] - sortedStuds[k + 1].size[0] / 2;
+      let leftFaceVertices = 0;
+      let rightFaceVertices = 0;
+      for (const [lx, ly] of d.profilePoints!) {
+        const wx = d.position[0] + lx * c - ly * s;
+        const wy = d.position[1] + lx * s + ly * c;
+        if (Math.abs(wx - leftFace) < 0.002) leftFaceVertices++;
+        if (Math.abs(wx - rightFace) < 0.002) rightFaceVertices++;
+        const roofTop = topElev + (halfGableW - wx) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+        if (wx < leftFace - 0.002 || wx > rightFace + 0.002) {
+          throw new Error(`Monopitch diagonal ${d.id} overlaps studs: wx=${wx} vs [${leftFace}, ${rightFace}]`);
+        }
+        if (wy < topElev - 0.002 || wy > roofTop + 0.002) {
+          throw new Error(`Monopitch diagonal ${d.id} out of bounds: wy=${wy} vs [${topElev}, ${roofTop}]`);
         }
       }
-    }
+      expect(leftFaceVertices).toBeGreaterThan(1);
+      expect(rightFaceVertices).toBeGreaterThan(1);
+    });
   });
 });

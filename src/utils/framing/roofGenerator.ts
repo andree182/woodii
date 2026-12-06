@@ -15,12 +15,70 @@ export function getGableOverhang(roof: Pick<RoofConfig, 'overhang' | 'gableOverh
   return roof.gableOverhang !== undefined ? roof.gableOverhang : roof.overhang;
 }
 
+interface ClipHalfPlane {
+  /** Keep points satisfying a * x + b * y <= c */
+  a: number;
+  b: number;
+  c: number;
+}
+
+function clipPolygonByHalfPlanes(
+  initialPoly: [number, number][],
+  planes: ClipHalfPlane[]
+): [number, number][] | null {
+  let poly = initialPoly;
+  const eps = 1e-6;
+
+  for (const { a, b, c } of planes) {
+    if (poly.length < 3) return null;
+    const out: [number, number][] = [];
+    const evalDist = (p: [number, number]) => a * p[0] + b * p[1] - c;
+
+    for (let i = 0; i < poly.length; i++) {
+      const curr = poly[i];
+      const next = poly[(i + 1) % poly.length];
+      const dCurr = evalDist(curr);
+      const dNext = evalDist(next);
+      const currIn = dCurr <= eps;
+      const nextIn = dNext <= eps;
+
+      if (currIn) out.push(curr);
+      if (currIn !== nextIn) {
+        const denom = dCurr - dNext;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dCurr / denom;
+          out.push([curr[0] + t * (next[0] - curr[0]), curr[1] + t * (next[1] - curr[1])]);
+        }
+      }
+    }
+    poly = out;
+  }
+
+  // Deduplicate near-identical consecutive vertices
+  const cleaned: [number, number][] = [];
+  for (const pt of poly) {
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 1e-4) {
+      cleaned.push(pt);
+    }
+  }
+  if (
+    cleaned.length > 1 &&
+    Math.hypot(cleaned[0][0] - cleaned[cleaned.length - 1][0], cleaned[0][1] - cleaned[cleaned.length - 1][1]) <= 1e-4
+  ) {
+    cleaned.pop();
+  }
+
+  return cleaned.length >= 3 ? cleaned : null;
+}
+
 /**
- * Helper to emit a diagonal truss web brace between two points (ax, ay) and (bx, by)
- * trimmed along its axis so its rectangular corners stay strictly within [minY, maxYAtX(x)]
- * and horizontally inside [minX, maxX].
+ * Builds a miter-cut diagonal brace plank running along the line from (ax, ay) to (bx, by)
+ * with plank width `webWidth`, clipped cleanly against the exact bounding half-planes of
+ * the vertical stud(s), floor, and sloped rafter so every joint sits 100% flush without
+ * corner gaps or protruding tips.
  */
-function buildFittedDiagonal(
+function buildMiteredDiagonal(
   id: string,
   ax: number,
   ay: number,
@@ -29,74 +87,69 @@ function buildFittedDiagonal(
   z: number,
   webWidth: number,
   thickness: number,
-  minY: number,
-  maxYAtX: (x: number) => number,
-  minX?: number,
-  maxX?: number
+  clipPlanes: ClipHalfPlane[]
 ): FramingMember | null {
   const dx = bx - ax;
   const dy = by - ay;
   const rawLen = Math.hypot(dx, dy);
-  if (rawLen < 0.08) return null;
+  if (rawLen < 0.06) return null;
 
   const ux = dx / rawLen;
   const uy = dy / rawLen;
-  // Perpendicular unit vector
   const nx = -uy;
   const ny = ux;
   const halfW = webWidth / 2;
+  const pad = webWidth * 2 + 0.2;
 
-  // Binary-search / analytic trim on start (t0 >= 0) and end (t1 <= rawLen) so all 4 corners are valid
-  const isEndValid = (t: number): boolean => {
-    const cx = ax + ux * t;
-    const cy = ay + uy * t;
-    for (const s of [-1, 1]) {
-      const px = cx + s * halfW * nx;
-      const py = cy + s * halfW * ny;
-      if (py < minY - 1e-4) return false;
-      if (py > maxYAtX(px) + 1e-4) return false;
-      if (minX !== undefined && px < minX - 1e-4) return false;
-      if (maxX !== undefined && px > maxX + 1e-4) return false;
-    }
-    return true;
-  };
+  // Un-cut plank strip extending past both endpoints before miter clipping
+  const x0 = ax - ux * pad;
+  const y0 = ay - uy * pad;
+  const x1 = bx + ux * pad;
+  const y1 = by + uy * pad;
 
-  let tStart = 0;
-  if (!isEndValid(tStart)) {
-    let lo = 0;
-    let hi = rawLen * 0.45;
-    for (let iter = 0; iter < 16; iter++) {
-      const mid = (lo + hi) / 2;
-      if (isEndValid(mid)) hi = mid;
-      else lo = mid;
-    }
-    tStart = hi;
+  const rawRect: [number, number][] = [
+    [x0 - nx * halfW, y0 - ny * halfW],
+    [x1 - nx * halfW, y1 - ny * halfW],
+    [x1 + nx * halfW, y1 + ny * halfW],
+    [x0 + nx * halfW, y0 + ny * halfW],
+  ];
+
+  const clipped = clipPolygonByHalfPlanes(rawRect, clipPlanes);
+  if (!clipped) return null;
+
+  // Compute exact plank bounds along the plank axis (ux, uy) for center position & BOM length
+  let minU = Infinity;
+  let maxU = -Infinity;
+  for (const [wx, wy] of clipped) {
+    const u = (wx - ax) * ux + (wy - ay) * uy;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
   }
 
-  let tEnd = rawLen;
-  if (!isEndValid(tEnd)) {
-    let lo = rawLen * 0.55;
-    let hi = rawLen;
-    for (let iter = 0; iter < 16; iter++) {
-      const mid = (lo + hi) / 2;
-      if (isEndValid(mid)) lo = mid;
-      else hi = mid;
-    }
-    tEnd = lo;
-  }
+  const finalLen = maxU - minU;
+  if (finalLen < 0.08) return null;
 
-  const finalLen = tEnd - tStart;
-  if (finalLen < 0.08 || !isEndValid(tStart) || !isEndValid(tEnd)) return null;
-
-  const tMid = (tStart + tEnd) / 2;
+  const midU = (minU + maxU) / 2;
+  const posX = ax + ux * midU;
+  const posY = ay + uy * midU;
   const angle = Math.atan2(dy, dx);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+
+  // Transform clipped world polygon into plank-local XY coordinates centered at (posX, posY)
+  const profilePoints: [number, number][] = clipped.map(([wx, wy]) => {
+    const rx = wx - posX;
+    const ry = wy - posY;
+    return [rx * cosA + ry * sinA, -rx * sinA + ry * cosA];
+  });
 
   return {
     id,
     type: 'joist',
-    position: [ax + ux * tMid, ay + uy * tMid, z],
+    position: [posX, posY, z],
     rotation: [0, 0, angle],
     size: [finalLen, webWidth, thickness],
+    profilePoints,
   };
 }
 
@@ -374,27 +427,34 @@ export function generateRoof(state: ProjectState): FramingMember[] {
           }
         }
 
-        // One diagonal between each two consecutive studs: opposite slope to roof (bottom of left stud -> top of right stud)
+        // One miter-cut diagonal between each two consecutive studs: opposite slope to roof (bottom of left stud -> top of right stud)
+        // Rafter underside plane: y <= topElevation + (halfGableWidth - x) * tanA  =>  tanA * x + y <= topElevation + halfGableWidth * tanA
+        const flatRafterBotPlane: ClipHalfPlane = {
+          a: tanA,
+          b: 1,
+          c: topElevation + halfGableWidth * tanA,
+        };
         for (let k = 0; k < studs.length - 1; k++) {
           const leftS = studs[k];
           const rightS = studs[k + 1];
-          const ax = leftS.x + webW / 2;
-          const ay = studBaseY;
-          const bx = rightS.x - webW / 2;
-          const by = Math.min(rightS.topY, yRafterBotAt(bx));
-          const diag = buildFittedDiagonal(
+          const leftFaceX = leftS.x + webW / 2;
+          const rightFaceX = rightS.x - webW / 2;
+          const rightCornerY = yRafterBotAt(rightFaceX);
+          const diag = buildMiteredDiagonal(
             `roof-monopitch-diag-${idx}-${k}`,
-            ax,
-            ay,
-            bx,
-            by,
+            leftFaceX,
+            studBaseY,
+            rightFaceX,
+            rightCornerY,
             webZ,
             webW,
             rafterThickness,
-            studBaseY,
-            (x) => yRafterTopAt(x) - 0.01,
-            ax,
-            bx
+            [
+              { a: 0, b: -1, c: -studBaseY },     // y >= studBaseY (flush on floor/chord)
+              { a: -1, b: 0, c: -leftFaceX },     // x >= leftFaceX (plumb cut against left stud)
+              { a: 1, b: 0, c: rightFaceX },      // x <= rightFaceX (plumb cut against right stud)
+              flatRafterBotPlane,                 // y <= rafter underside (flush along rafter)
+            ]
           );
           if (diag) members.push(diag);
         }
@@ -558,31 +618,43 @@ export function generateRoof(state: ProjectState): FramingMember[] {
               size: [ATTIC_WEB_WIDTH, studH, rafterThickness],
             });
 
-            // Sturdy attic: diagonal support struts in the outer side triangles (keeping middle room empty!)
+            // Sturdy attic: miter-cut diagonal brace filling the stud/floor corner and meeting the outer rafter flush
             if (saddleStyle === 'sturdy_attic') {
-              const ax = side.sign * (atticStudX + ATTIC_WEB_WIDTH / 2);
-              const ay = studBaseY;
+              const studOuterX = side.sign * (atticStudX + ATTIC_WEB_WIDTH / 2);
               const xMid = (atticStudX + halfGableWidth) / 2;
               const bx = side.sign * xMid;
-              const by = Math.min(
-                ySaddleRafterTopAt(xMid) - 0.015,
-                ySaddleRafterBotAt(xMid) + (rafterHeight * 0.35) / cosA
-              );
-              const minXBound = side.sign > 0 ? atticStudX + ATTIC_WEB_WIDTH / 2 : -halfGableWidth;
-              const maxXBound = side.sign > 0 ? halfGableWidth : -(atticStudX + ATTIC_WEB_WIDTH / 2);
-              const diag = buildFittedDiagonal(
+              const by = ySaddleRafterBotAt(xMid);
+              // Sloped rafter top plane (minus 1cm safety inset so side-lapped brace stays strictly inside roof):
+              // For right side (sign=+1): tanA * x + y <= topElevation + halfGableWidth * tanA + rafterV - 0.01
+              // For left side  (sign=-1): -tanA * x + y <= topElevation + halfGableWidth * tanA + rafterV - 0.01
+              const rafterLapPlane: ClipHalfPlane = {
+                a: side.sign * tanA,
+                b: 1,
+                c: topElevation + halfGableWidth * tanA + (rafterHeight * 0.5) / cosA,
+              };
+              const studFacePlane: ClipHalfPlane =
+                side.sign > 0
+                  ? { a: -1, b: 0, c: -studOuterX } // x >= studOuterX (plumb cut against right stud outer face)
+                  : { a: 1, b: 0, c: studOuterX };  // x <= studOuterX (plumb cut against left stud outer face)
+              const eaveBoundPlane: ClipHalfPlane =
+                side.sign > 0
+                  ? { a: 1, b: 0, c: halfGableWidth }   // x <= +halfGableWidth
+                  : { a: -1, b: 0, c: halfGableWidth }; // -x <= +halfGableWidth (i.e. x >= -halfGableWidth)
+              const diag = buildMiteredDiagonal(
                 `roof-attic-diag-${side.key}-${idx}`,
-                ax,
-                ay,
+                studOuterX,
+                studBaseY,
                 bx,
                 by,
                 webZ,
                 ATTIC_WEB_WIDTH,
                 rafterThickness,
-                studBaseY,
-                (x) => ySaddleRafterTopAt(Math.abs(x)) - 0.01,
-                minXBound,
-                maxXBound
+                [
+                  { a: 0, b: -1, c: -studBaseY }, // y >= studBaseY (horizontal seat cut on floor/chord)
+                  studFacePlane,                   // vertical plumb cut flush against vertical stud
+                  eaveBoundPlane,                  // never exceeds outer wall
+                  rafterLapPlane,                  // sloped miter cut flush along rafter
+                ]
               );
               if (diag) members.push(diag);
             }
