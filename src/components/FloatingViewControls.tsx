@@ -78,8 +78,8 @@ export default function FloatingViewControls() {
         <div style={{ display: 'flex', gap: '3px', backgroundColor: '#111', padding: '3px', borderRadius: '6px' }}>
           {([
             { id: 'solid', label: 'Solid' },
-            { id: 'seeThrough', label: 'See-thru' },
             { id: 'sheathing', label: 'Sheathing' },
+            { id: 'seeThrough', label: 'See-thru' },
             { id: 'studsOnly', label: 'Studs Only' }
           ] as const).map((mode) => (
             <button
