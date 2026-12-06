@@ -2,11 +2,13 @@ import { describe, it, expect } from './testUtils';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 import { generateRoof, RAFTER_HEIGHT } from '../roofGenerator';
+import { generateFloorJoists } from '../floorGenerator';
 import {
   computeRoofCutSummary,
   generateRoofCrossSectionSVG,
   generateRoofPlanSVG,
 } from '../../../components/sidebar/bom/roofDrawingUtils';
+import { generateFloorFramePlanSVG } from '../../../components/sidebar/bom/floorDrawingUtils';
 import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS } from '../../wallGeometry';
 
 function makeRoofState(roofOverrides: Partial<ProjectState['roof']>): ProjectState {
@@ -142,5 +144,45 @@ describe('Roof Construction Drawings & Cut Details', () => {
     expect(planSvg.includes('<svg')).toBe(true);
     expect(planSvg.includes('Roof Width')).toBe(true);
     expect(planSvg.includes('Roof Depth')).toBe(true);
+  });
+
+  it('tags each floor and attic roof-floor frame with its floorId and generates floor frame plan SVGs', () => {
+    const state = makeRoofState({ type: 'saddle', inclination: 25, hasRoofFloor: true, roofFloorJoistHeight: 0.18 });
+    state.floors[0].floorOpening = { x: 0.2, z: 0.1, width: 0.9, depth: 1.2 };
+    state.roof.roofOpening = { x: -0.3, z: 0, width: 0.8, depth: 1.0 };
+
+    const allJoists = generateFloorJoists(state);
+    const groundJoists = allJoists.filter((m) => m.floorId === 'floor-0');
+    const roofFloorJoists = allJoists.filter((m) => m.floorId === 'floor-roof');
+
+    expect(groundJoists.length).toBeGreaterThan(5);
+    expect(roofFloorJoists.length).toBeGreaterThan(5);
+    // No floor joist should be left untagged (which previously leaked into Roof Framing!)
+    expect(allJoists.filter((m) => !m.floorId).length).toBe(0);
+
+    const groundSvg = generateFloorFramePlanSVG(
+      state,
+      groundJoists,
+      state.floors[0].floorOpening,
+      0.14,
+      () => '#1',
+      false,
+      'test-ground-floor'
+    );
+    const roofFloorSvg = generateFloorFramePlanSVG(
+      state,
+      roofFloorJoists,
+      state.roof.roofOpening,
+      0.18,
+      () => '#2',
+      true,
+      'test-roof-floor'
+    );
+
+    expect(groundSvg.includes('<svg')).toBe(true);
+    expect(groundSvg.includes('40×140mm')).toBe(true);
+    expect(groundSvg.includes('OPENING 0.90×1.20m')).toBe(true);
+    expect(roofFloorSvg.includes('40×180mm')).toBe(true);
+    expect(roofFloorSvg.includes('OPENING 0.80×1.00m')).toBe(true);
   });
 });

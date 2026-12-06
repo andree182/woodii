@@ -16,6 +16,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
     // Find the floor at this level (or the top-most floor if level = totalFloors)
     const floor = state.floors.find(f => f.level === level) || state.floors[state.floors.length - 1];
     if (!floor) continue;
+    const memberFloorId = level === totalFloors ? 'floor-roof' : floor.id;
 
     const { outer, middle, inner } = getWallLayers(state);
     const T_total = outer + middle + inner;
@@ -34,6 +35,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
       position: [0, centerY, outerD / 2 - joistThickness / 2],
       rotation: [0, 0, 0],
       size: [outerW, joistHeight, joistThickness],
+      floorId: memberFloorId,
     });
     members.push({
       id: `floor-rim-back-${level}`,
@@ -41,6 +43,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
       position: [0, centerY, -outerD / 2 + joistThickness / 2],
       rotation: [0, 0, 0],
       size: [outerW, joistHeight, joistThickness],
+      floorId: memberFloorId,
     });
 
     // Regular floor joists running along Z (depth)
@@ -96,6 +99,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
               position: [joistX, centerY, frontStart + frontLength / 2],
               rotation: [0, 0, 0],
               size: [joistThickness, joistHeight, frontLength],
+              floorId: memberFloorId,
             });
           }
 
@@ -108,6 +112,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
               position: [joistX, centerY, zRimBackInner + backLength / 2],
               rotation: [0, 0, 0],
               size: [joistThickness, joistHeight, backLength],
+              floorId: memberFloorId,
             });
           }
           continue;
@@ -122,6 +127,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         position: [joistX, centerY, 0],
         rotation: [0, 0, 0],
         size: [joistThickness, joistHeight, fullJoistSpan],
+        floorId: memberFloorId,
       });
     }
 
@@ -134,6 +140,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         position: [leftTrimmerX, centerY, 0],
         rotation: [0, 0, 0],
         size: [joistThickness, joistHeight, fullJoistSpan],
+        floorId: memberFloorId,
       });
       blockingJoistXs.push(leftTrimmerX);
 
@@ -144,6 +151,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         position: [rightTrimmerX, centerY, 0],
         rotation: [0, 0, 0],
         size: [joistThickness, joistHeight, fullJoistSpan],
+        floorId: memberFloorId,
       });
       blockingJoistXs.push(rightTrimmerX);
 
@@ -154,6 +162,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         position: [opening.x, centerY, zHeaderFront],
         rotation: [0, 0, 0],
         size: [opening.width, joistHeight, joistThickness],
+        floorId: memberFloorId,
       });
 
       // Back Header (butt-jointed flush between inner faces of Left & Right Trimmer Joists)
@@ -163,6 +172,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
         position: [opening.x, centerY, zHeaderBack],
         rotation: [0, 0, 0],
         size: [opening.width, joistHeight, joistThickness],
+        floorId: memberFloorId,
       });
     }
 
@@ -195,7 +205,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
           position: [blockX, centerY, zOffset],
           rotation: [0, 0, 0],
           size: [blockWidth, joistHeight, joistThickness],
-          floorId: level < totalFloors ? floor.id : undefined,
+          floorId: memberFloorId,
         });
       }
     }
