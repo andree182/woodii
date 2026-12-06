@@ -34,8 +34,9 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
     const opening = floor.floorOpening;
     const xStart = opening.x - opening.width / 2;
     const xEnd = opening.x + opening.width / 2;
-    const yStart = opening.z - opening.depth / 2;
-    const yEnd = opening.z + opening.depth / 2;
+    // Mesh is rotated -PI/2 around X, mapping shape +Y to world -Z, so negate opening.z
+    const yStart = -opening.z - opening.depth / 2;
+    const yEnd = -opening.z + opening.depth / 2;
 
     const holePath = new Path();
     holePath.moveTo(xStart, yStart);
