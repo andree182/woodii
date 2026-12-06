@@ -4,6 +4,7 @@ import {
   RAFTER_HEIGHT,
   SHINGLE_THICKNESS,
   computeCollarTieSpec,
+  computeRoofEnvelope,
   computeShingleRows,
   generateRoof,
 } from '../roofGenerator';
@@ -13,7 +14,12 @@ import { calculateCoversBOM, calculateOverlappedPieces } from '../../coversCalcu
 import { DEMO_PROJECTS } from '../../demos';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
-import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS, getTotalBuildingWallHeight } from '../../wallGeometry';
+import {
+  DEFAULT_INSULATION_CONFIG,
+  DEFAULT_ROOF_COVERS,
+  getTotalBuildingWallHeight,
+  subtractOpeningsFromRect,
+} from '../../wallGeometry';
 
 function makeState(overrides?: Partial<ProjectState>): ProjectState {
   const dimensions = overrides?.dimensions ?? { width: 4.0, depth: 3.0, heightPerFloor: 2.4 };
@@ -606,5 +612,94 @@ describe('Issues Verification Suite', () => {
         expect(members.filter((m) => m.floorId === 'floor-roof').length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('keeps flat-roof shingle rows parallel to rafters without cumulative upper-slope lift', () => {
+    const angleRad = (6 * Math.PI) / 180;
+    const baseHeight = RAFTER_HEIGHT + 0.015 + 0.003;
+    const slopeLength = 6.2; // >40 shingle rows on a wide flat roof
+    const rows = computeShingleRows(slopeLength, baseHeight, angleRad, 0.33, 0.145, false);
+
+    expect(rows.length).toBeGreaterThan(35);
+    const firstRow = rows[0];
+    const lastFullRow = rows[rows.length - 2];
+
+    // Uphill edge of EVERY row must sit flush on baseHeight (+0.5mm alternating stagger), never drifting upward
+    for (const row of rows) {
+      const uphillBottomY =
+        row.centerY - (row.lengthAlongSlope / 2) * Math.sin(row.tiltAngle) - (SHINGLE_THICKNESS / 2) * Math.cos(row.tiltAngle);
+      expect(uphillBottomY).toBeCloseTo(baseHeight + (row.rowIndex % 2) * 0.0005, 4);
+    }
+    expect(lastFullRow.centerY).toBeCloseTo(firstRow.centerY + (lastFullRow.rowIndex % 2) * 0.0005, 4);
+  });
+
+  it('keeps roof dimensions, fascia, and rain gutter positions identical between solid and sheathing views', () => {
+    for (const roofType of ['saddle', 'flat'] as const) {
+      const base = makeState({ dimensions: { width: 5.0, depth: 3.5, heightPerFloor: 2.5 } });
+      base.roof = { ...base.roof, type: roofType, inclination: roofType === 'flat' ? 8 : 35, overhang: 0.35, gableOverhang: 0.25 };
+      base.roofCovers = {
+        ...DEFAULT_ROOF_COVERS,
+        fasciaMaterial: 'wood_board',
+        fasciaThickness: 0.02,
+        fasciaHeight: 0.18,
+        flashingMaterial: 'steel',
+        gutterMaterial: 'steel',
+      };
+
+      const solidState: ProjectState = { ...base, uiState: { ...base.uiState, seeThroughMode: 'solid' } };
+      const sheathingState: ProjectState = { ...base, uiState: { ...base.uiState, seeThroughMode: 'sheathing' } };
+
+      const solidEnv = computeRoofEnvelope(solidState);
+      const sheathingEnv = computeRoofEnvelope(sheathingState);
+
+      expect(solidEnv.eaveHalfWidth).toBeCloseTo(sheathingEnv.eaveHalfWidth, 6);
+      expect(solidEnv.outerEaveX).toBeCloseTo(sheathingEnv.outerEaveX, 6);
+      expect(solidEnv.roofDepth).toBeCloseTo(sheathingEnv.roofDepth, 6);
+      expect(solidEnv.yTopRight).toBeCloseTo(sheathingEnv.yTopRight, 6);
+      expect(solidEnv.yTopLeft).toBeCloseTo(sheathingEnv.yTopLeft, 6);
+      expect(solidEnv.yBottomRight).toBeCloseTo(sheathingEnv.yBottomRight, 6);
+      expect(solidEnv.yBottomLeft).toBeCloseTo(sheathingEnv.yBottomLeft, 6);
+      expect(solidEnv.shingleBaseHeight).toBeCloseTo(sheathingEnv.shingleBaseHeight, 6);
+      expect(solidEnv.gutterX).toBeCloseTo(sheathingEnv.gutterX, 6);
+      expect(solidEnv.gutterRimY).toBeCloseTo(sheathingEnv.gutterRimY, 6);
+
+      // Verify outerEaveX includes fascia and matches rafter framing eave X
+      const rafters = generateRoof(base).filter((m) => m.type === 'rafter');
+      expect(rafters.length).toBeGreaterThan(0);
+      expect(solidEnv.fasciaOutOffset).toBeCloseTo(0.022, 4);
+      expect(solidEnv.outerEaveX).toBeCloseTo(solidEnv.eaveHalfWidth + 0.022, 4);
+    }
+  });
+
+  it('splits sheathing boards cleanly around windows and doors leaving zero bands inside openings', () => {
+    const windowOpening = { xStart: 1.5, xEnd: 2.7, yStart: 0.85, yEnd: 2.0 };
+    const doorOpening = { xStart: 0.4, xEnd: 1.3, yStart: 0.0, yEnd: 2.0 };
+
+    // Narrow horizontal rhombus board passing across both door and window
+    const boardPieces = subtractOpeningsFromRect(
+      { xStart: 0.0, xEnd: 4.0, yStart: 1.0, yEnd: 1.09 },
+      [doorOpening, windowOpening]
+    );
+    expect(boardPieces.length).toBe(3);
+    expect(boardPieces[0].xStart).toBeCloseTo(0.0, 4);
+    expect(boardPieces[0].xEnd).toBeCloseTo(0.4, 4);
+    expect(boardPieces[1].xStart).toBeCloseTo(1.3, 4);
+    expect(boardPieces[1].xEnd).toBeCloseTo(1.5, 4);
+    expect(boardPieces[2].xStart).toBeCloseTo(2.7, 4);
+    expect(boardPieces[2].xEnd).toBeCloseTo(4.0, 4);
+
+    // Tall OSB sheet (1.25m) spanning the window leaves sill apron underneath and nothing inside the window
+    const osbPieces = subtractOpeningsFromRect(
+      { xStart: 0.0, xEnd: 2.5, yStart: 0.0, yEnd: 1.25 },
+      [windowOpening]
+    );
+    expect(osbPieces.length).toBe(2);
+    // Left full-height piece [0, 1.5] x [0, 1.25]
+    expect(osbPieces[0].xEnd).toBeCloseTo(1.5, 4);
+    expect(osbPieces[0].yEnd).toBeCloseTo(1.25, 4);
+    // Sill piece under window [1.5, 2.5] x [0, 0.85]
+    expect(osbPieces[1].xStart).toBeCloseTo(1.5, 4);
+    expect(osbPieces[1].xEnd).toBeCloseTo(2.5, 4);
+    expect(osbPieces[1].yEnd).toBeCloseTo(0.85, 4);
   });
 });
