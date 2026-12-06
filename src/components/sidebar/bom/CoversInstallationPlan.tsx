@@ -1,32 +1,13 @@
 import { useProjectStore } from '../../../store';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
+import { getSheetingLabel, getSideCoverLabel } from '../../../utils/wallGeometry';
 
 export default function CoversInstallationPlan() {
-  const state = useProjectStore.getState();
+  const state = useProjectStore();
   const coversBOM = calculateCoversBOM(state);
 
   const { roof, walls, totals } = coversBOM;
   const { topCover, wallCovers } = state;
-
-  const getSheetingLabel = (material: string) => {
-    switch (material) {
-      case 'osb_1250': return 'OSB Board (2500x1250mm)';
-      case 'osb_625': return 'OSB Board (2500x625mm)';
-      case 'plywood': return 'Construction Plywood (2440x1220mm)';
-      default: return 'None';
-    }
-  };
-
-  const getSideCoverLabel = (material: string) => {
-    switch (material) {
-      case 'rhombus': return 'Rhombus Wood Battens';
-      case 'decking': return 'Classic Wooden Decking';
-      case 'osb_1250': return 'OSB Board (2500x1250mm)';
-      case 'osb_625': return 'OSB Board (2500x625mm)';
-      case 'plasterboard': return 'Plasterboard (2000x1200mm)';
-      default: return 'None';
-    }
-  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

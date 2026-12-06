@@ -1,4 +1,11 @@
 import { ProjectState } from '../types';
+import {
+  DEFAULT_ROOF_COVERS,
+  getFloorWallBaseHeight,
+  getOuterWallHeightBounds,
+  getWallDisplayTitle,
+  getWallLength,
+} from './wallGeometry';
 
 export interface RoofCoversEstimation {
   roofArea: number;
@@ -63,7 +70,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   // ----------------------------------------------------
   let roofArea = 0;
   let slopeLength = 0;
-  let slopeDepth = depth + state.roof.overhang * 2;
+  const slopeDepth = depth + state.roof.overhang * 2;
   let slopeCount = 1;
 
   if (state.roof.type === 'flat') {
@@ -137,39 +144,17 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let totalIntCladdingPieces = 0;
 
   state.floors.forEach((floor) => {
-    const isTopFloor = floor.level === totalFloors - 1;
-    const isFlatRoof = state.roof.type === 'flat';
-
-    // Helper to calculate heights for trapezoidal flat roof walls
-    const getWallHeightBounds = (wallId: string) => {
-      const joistHeight = 0.14;
-      const baseHeight = isTopFloor ? heightPerFloor : heightPerFloor - joistHeight;
-      let hLeft = baseHeight;
-      let hRight = baseHeight;
-
-      if (isTopFloor && isFlatRoof) {
-        if (wallId === 'wall-left') {
-          const h = baseHeight + width * Math.tan(angleRad);
-          return { hLeft: h, hRight: h, average: h };
-        } else if (wallId === 'wall-right') {
-          return { hLeft: baseHeight, hRight: baseHeight, average: baseHeight };
-        } else if (wallId === 'wall-front' || wallId === 'wall-back') {
-          const hl = baseHeight + (width + wallThickness) * Math.tan(angleRad);
-          const hr = baseHeight;
-          hLeft = wallId === 'wall-back' ? hr : hl;
-          hRight = wallId === 'wall-back' ? hl : hr;
-        }
-      }
-      return { hLeft, hRight, average: (hLeft + hRight) / 2 };
-    };
-
     // External walls
     floor.walls.forEach((wall) => {
-      const dx = wall.end[0] - wall.start[0];
-      const dz = wall.end[1] - wall.start[1];
-      const wallLength = Math.sqrt(dx * dx + dz * dz);
-      
-      const { average: wallHeight } = getWallHeightBounds(wall.id);
+      const wallLength = getWallLength(wall);
+      const { hLeft, hRight } = getOuterWallHeightBounds(
+        wall,
+        floor.level,
+        totalFloors,
+        state.dimensions,
+        state.roof
+      );
+      const wallHeight = (hLeft + hRight) / 2;
       const grossArea = wallLength * wallHeight;
 
       let openingsArea = 0;
@@ -178,12 +163,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
       });
 
       const netArea = Math.max(0, grossArea - openingsArea);
-      const wallTitle = `${floor.level === 0 ? 'Ground' : `Floor ${floor.level + 1}`} - ${
-        wall.id === 'wall-front' ? 'Front Wall' :
-        wall.id === 'wall-back' ? 'Back Wall' :
-        wall.id === 'wall-left' ? 'Left Wall' :
-        wall.id === 'wall-right' ? 'Right Wall' : wall.id
-      }`;
+      const wallTitle = `${floor.level === 0 ? 'Ground' : `Floor ${floor.level + 1}`} - ${getWallDisplayTitle(wall.id)}`;
 
       // A. External Cladding Calculation
       let extMeters = 0;
@@ -256,12 +236,8 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
 
     // Partition walls
     (floor.internalWalls || []).forEach((wall, idx) => {
-      const dx = wall.end[0] - wall.start[0];
-      const dz = wall.end[1] - wall.start[1];
-      const wallLength = Math.sqrt(dx * dx + dz * dz);
-      
-      const joistHeight = 0.14;
-      const wallHeight = isTopFloor ? heightPerFloor : heightPerFloor - joistHeight;
+      const wallLength = getWallLength(wall);
+      const wallHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor);
       const grossArea = wallLength * wallHeight;
 
       let openingsArea = 0;
@@ -328,17 +304,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let gableMeters = 0;
   let gablePieces = 0;
 
-  const roofCovers = state.roofCovers || {
-    soffitMaterial: 'decking',
-    soffitThickness: 0.015,
-    soffitWidth: 0.12,
-    fasciaMaterial: 'wood_board',
-    fasciaThickness: 0.02,
-    fasciaHeight: 0.18,
-    gableMaterial: 'wood_board',
-    gableThickness: 0.02,
-    gableHeight: 0.18,
-  };
+  const roofCovers = state.roofCovers || DEFAULT_ROOF_COVERS;
 
   const boardStandardLength = 4.0; // standard board length: 4m
 

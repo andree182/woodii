@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { FramingMember } from '../../../utils/framingEngine';
-import { generateWallSVGString } from './bomUtils';
+import { AnyWall, generateWallSVGString } from './bomUtils';
 
 interface WallDrawingProps {
-  wall: any;
+  wall: AnyWall;
   wallMembers: FramingMember[];
   heightPerFloor: number;
   getCutIdentifier: (nominal: string, length: number) => string;

@@ -1,12 +1,79 @@
+import { Floor, InternalWall, SubObject, Wall } from '../../../types';
 import { FramingMember } from '../../../utils/framingEngine';
+import { getWallLength } from '../../../utils/wallGeometry';
 
-export const getWallMemberDetails = (member: FramingMember, wall: any) => {
+export type AnyWall = Wall | InternalWall;
+
+export interface ConsolidatedBOMItem {
+  nominal: string;
+  length: number;
+  count: number;
+  idNum: string;
+}
+
+export function getMemberNominal(member: FramingMember): string {
+  if (member.type === 'screw') {
+    return 'Steel Ground Screw (76x800mm)';
+  }
+  const [, , d] = member.size;
+  return d > 0.1 || member.type === 'rafter' || member.type === 'ridge' || member.type === 'joist'
+    ? '2x6 (40x140mm)'
+    : '2x4 (40x90mm)';
+}
+
+export function groupFramingByCut(
+  members: FramingMember[],
+  getCutIdentifier?: (nominal: string, length: number) => string
+): ConsolidatedBOMItem[] {
+  const groups: Record<string, { nominal: string; length: number; count: number }> = {};
+
+  members.forEach((member) => {
+    const [w, h, d] = member.size;
+    const len = Math.max(w, h, d);
+    const nominal = getMemberNominal(member);
+    const key = `${nominal}-${len.toFixed(2)}`;
+    if (!groups[key]) {
+      groups[key] = { nominal, length: len, count: 0 };
+    }
+    groups[key].count++;
+  });
+
+  return Object.values(groups)
+    .sort((a, b) => b.length - a.length)
+    .map((item, idx) => ({
+      ...item,
+      idNum: getCutIdentifier ? getCutIdentifier(item.nominal, item.length) : String(idx + 1),
+    }));
+}
+
+export function countProjectOpenings(floors: Floor[]) {
+  let doorCount = 0;
+  let windowCount = 0;
+  let openingCount = 0;
+
+  const tally = (subObjects: SubObject[]) => {
+    subObjects.forEach((obj) => {
+      if (obj.type === 'door') doorCount++;
+      else if (obj.type === 'window') windowCount++;
+      else if (obj.type === 'opening') openingCount++;
+    });
+  };
+
+  floors.forEach((f) => {
+    f.walls.forEach((w) => tally(w.subObjects));
+    (f.internalWalls || []).forEach((w) => tally(w.subObjects));
+  });
+
+  return { doorCount, windowCount, openingCount };
+}
+
+export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
   const [startX, startZ] = wall.start;
   const [endX, endZ] = wall.end;
   const dx = endX - startX;
   const dz = endZ - startZ;
-  const wallLength = Math.sqrt(dx * dx + dz * dz);
-  
+  const wallLength = getWallLength(wall);
+
   const unitX = dx / (wallLength || 1);
   const unitZ = dz / (wallLength || 1);
 
@@ -28,6 +95,7 @@ export const getWallMemberDetails = (member: FramingMember, wall: any) => {
   else if (member.id.includes('sill')) role = 'Window Sill';
   else if (member.id.includes('cripple-under')) role = 'Under-Sill Cripple';
   else if (member.id.includes('cripple-above')) role = 'Over-Header Cripple';
+  else if (member.id.includes('blocking')) role = 'Blocking (Nogging)';
 
   const [w, h, d] = member.size;
   const len = Math.max(w, h, d);
@@ -49,7 +117,7 @@ export const getWallMemberDetails = (member: FramingMember, wall: any) => {
 };
 
 export const generateWallSVGString = (
-  wall: any,
+  wall: AnyWall,
   wallMembers: FramingMember[],
   heightPerFloor: number,
   getCutIdentifier: (nominal: string, length: number) => string,
@@ -57,9 +125,7 @@ export const generateWallSVGString = (
   isPrintVariant: boolean,
   svgId: string
 ) => {
-  const dx = wall.end[0] - wall.start[0];
-  const dz = wall.end[1] - wall.start[1];
-  const wallLength = Math.sqrt(dx * dx + dz * dz);
+  const wallLength = getWallLength(wall);
   const margin = 0.35;
   const svgWidth = wallLength + margin * 2;
   const svgHeight = heightPerFloor + margin * 2;
@@ -72,7 +138,7 @@ export const generateWallSVGString = (
   const dimColor = isPrintVariant ? '#333' : '#888';
 
   let openingsStr = '';
-  (wall.subObjects || []).forEach((obj: any) => {
+  (wall.subObjects || []).forEach((obj: SubObject) => {
     const w = obj.width;
     const h = obj.height;
     const x = obj.position - w / 2;
@@ -90,7 +156,7 @@ export const generateWallSVGString = (
     const details = getWallMemberDetails(m, wall);
     const [, py] = m.position;
     const localY = py - floorLevel * heightPerFloor;
-    
+
     let x = 0;
     let y = 0;
     let w = 0;
@@ -114,20 +180,20 @@ export const generateWallSVGString = (
 
     const idNum = getCutIdentifier(details.nominal, details.len);
 
-    let fillColor = isPrintVariant ? '#fdf6eb' : '#d2b48c'; // default tan wood
+    let fillColor = isPrintVariant ? '#fdf6eb' : '#d2b48c';
     let strokeColor = isPrintVariant ? '#c5b095' : '#b58c54';
     if (details.role.includes('Plate')) {
-      fillColor = isPrintVariant ? '#d2b48c' : '#b58c54'; // darker wood for plates
+      fillColor = isPrintVariant ? '#d2b48c' : '#b58c54';
       strokeColor = isPrintVariant ? '#b58c54' : '#94703d';
     } else if (details.role.includes('Corner')) {
-      fillColor = isPrintVariant ? '#c5a072' : '#c5a072';
-      strokeColor = isPrintVariant ? '#a38053' : '#a38053';
+      fillColor = '#c5a072';
+      strokeColor = '#a38053';
     } else if (details.role.includes('Header') || details.role.includes('Sill')) {
-      fillColor = isPrintVariant ? '#a28860' : '#a28860';
-      strokeColor = isPrintVariant ? '#7f6640' : '#7f6640';
+      fillColor = '#a28860';
+      strokeColor = '#7f6640';
     } else if (details.role.includes('Blocking') || m.id.includes('blocking') || m.id.includes('nogging')) {
-      fillColor = isPrintVariant ? '#caa376' : '#caa376';
-      strokeColor = isPrintVariant ? '#a88359' : '#a88359';
+      fillColor = '#caa376';
+      strokeColor = '#a88359';
     }
 
     let textStr = '';
@@ -163,37 +229,33 @@ export const generateWallSVGString = (
     verticalXs.push(roundedLength);
   }
 
-  // Sort ascending
   verticalXs.sort((a, b) => a - b);
 
   let topDimensionChainStr = '';
   if (verticalXs.length > 1) {
-    const chainY = -0.15; // horizontal line position above the wall
-    
-    // Draw the main horizontal line spanning from start to end
+    const chainY = -0.15;
+
     topDimensionChainStr += `
       <line x1="${verticalXs[0]}" y1="${chainY}" x2="${verticalXs[verticalXs.length - 1]}" y2="${chainY}" stroke="${dimColor}" stroke-width="0.004" />
     `;
-    
-    // Draw vertical tick marks and text for each interval
+
     verticalXs.forEach((x, idx) => {
-      // Tick mark
       topDimensionChainStr += `
         <line x1="${x}" y1="${chainY - 0.04}" x2="${x}" y2="${chainY + 0.04}" stroke="${dimColor}" stroke-width="0.004" />
       `;
-      
+
       if (idx < verticalXs.length - 1) {
         const nextX = verticalXs[idx + 1];
         const dist = nextX - x;
-        
-        if (dist >= 0.05) { // Only show label for spacing >= 5cm to prevent overlapping
-          const label = dist < 1.0 
-            ? `${Math.round(dist * 100)} cm` 
+
+        if (dist >= 0.05) {
+          const label = dist < 1.0
+            ? `${Math.round(dist * 100)} cm`
             : `${dist.toFixed(2)} m`;
-            
+
           const midX = (x + nextX) / 2;
           const labelFontSize = dist < 0.25 ? '0.05' : '0.065';
-          
+
           topDimensionChainStr += `
             <g>
               <rect x="${midX - (dist < 0.25 ? 0.08 : 0.15)}" y="${chainY - 0.05}" width="${dist < 0.25 ? 0.16 : 0.3}" height="0.1" fill="${bgColor}" />

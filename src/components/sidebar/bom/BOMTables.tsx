@@ -1,7 +1,7 @@
 import { FramingMember } from '../../../utils/framingEngine';
-import { getWallMemberDetails } from './bomUtils';
+import { AnyWall, ConsolidatedBOMItem, getWallMemberDetails } from './bomUtils';
 
-export function GlobalBOMTable({ list }: { list: any[] }) {
+export function GlobalBOMTable({ list }: { list: ConsolidatedBOMItem[] }) {
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
@@ -35,7 +35,7 @@ export function GlobalBOMTable({ list }: { list: any[] }) {
 
 interface WallFramingCutListProps {
   members: FramingMember[];
-  wall: any;
+  wall: AnyWall;
   getCutIdentifier: (nominal: string, length: number) => string;
 }
 
@@ -151,7 +151,7 @@ export function JoistsCutList({ joists, getCutIdentifier }: JoistsCutListProps) 
       ? '2x6 (40x140mm)'
       : '2x4 (40x90mm)';
 
-    let typeLabel = j.id.includes('rim') ? 'Rim Joist' : (j.id.includes('header') ? 'Stair Header' : 'Floor Joist');
+    const typeLabel = j.id.includes('rim') ? 'Rim Joist' : (j.id.includes('header') ? 'Stair Header' : 'Floor Joist');
     const key = `${nominal}-${typeLabel}-${len.toFixed(3)}`;
 
     if (!groups[key]) {
