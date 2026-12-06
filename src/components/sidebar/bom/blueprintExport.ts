@@ -2,9 +2,11 @@ import { ProjectState } from '../../../types';
 import { FramingMember } from '../../../utils/framingEngine';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
 import {
+  getFlashingMaterialLabel,
   getFloorBaseElevation,
   getFloorHeight,
   getFloorJoistHeightAtLevel,
+  getGutterMaterialLabel,
   getInsulationLabel,
   getSheetingLabel,
   getSideCoverLabel,
@@ -70,7 +72,7 @@ function generateHTMLTableForList(list: ConsolidatedBOMItem[], title: string): s
 
 function generateHTMLTableForCovers(state: ProjectState): string {
   const coversBOM = calculateCoversBOM(state);
-  const { roof, walls, insulation, totals } = coversBOM;
+  const { roof, walls, insulation, flashing, gutters, totals } = coversBOM;
   const { topCover } = state;
 
   const roofHtml = `
@@ -130,6 +132,28 @@ function generateHTMLTableForCovers(state: ProjectState): string {
           <td style="padding: 8px; border: 1px solid #ddd;">Wooden Wind Board (${state.roofCovers.gableHeight * 1000}x${state.roofCovers.gableThickness * 1000}mm)</td>
           <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${totals.gableMeters.toFixed(1)} m</td>
           <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${totals.gablePieces} boards (4.0m)</td>
+        </tr>
+        ` : ''}
+        ${flashing.material !== 'none' ? `
+        <tr>
+          <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Roof Flashing (Eaves &amp; Gable)</td>
+          <td style="padding: 8px; border: 1px solid #ddd;">${getFlashingMaterialLabel(flashing.material)} (${(flashing.width * 1000).toFixed(0)}mm strip, ${(flashing.overlap * 1000).toFixed(0)}mm overlap)</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${flashing.totalNetMeters.toFixed(1)} m net<br/><span style="font-size: 10px; color: #666;">+${flashing.totalOverlapMeters.toFixed(2)}m lap (${flashing.overlapJoints} joints)</span></td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${flashing.totalPieces} pcs (${flashing.pieceLength.toFixed(1)}m)<br/><span style="font-size: 10px; font-weight: normal; color: #666;">${flashing.eavePieces} eave + ${flashing.gablePieces} gable</span></td>
+        </tr>
+        ` : ''}
+        ${gutters.material !== 'none' ? `
+        <tr>
+          <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Rain Gutters</td>
+          <td style="padding: 8px; border: 1px solid #ddd;">${getGutterMaterialLabel(gutters.material)} Ø${(gutters.gutterDiameter * 1000).toFixed(0)}mm (${gutters.gutterRuns} ${gutters.gutterRuns === 1 ? 'eave' : 'eaves'})<br/><span style="font-size: 10px; color: #666;">${gutters.gutterBrackets} brackets, ${gutters.endCaps} end caps, ${gutters.outlets} outlets${gutters.gutterConnectors > 0 ? `, ${gutters.gutterConnectors} connectors` : ''}</span></td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${gutters.gutterMeters.toFixed(1)} m</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${gutters.gutterSections} pcs (${gutters.gutterSectionLength.toFixed(1)}m)</td>
+        </tr>
+        <tr>
+          <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Downspouts</td>
+          <td style="padding: 8px; border: 1px solid #ddd;">${getGutterMaterialLabel(gutters.material)} Ø${(gutters.downspoutDiameter * 1000).toFixed(0)}mm (${gutters.downspoutCount} ${gutters.downspoutCount === 1 ? 'stack' : 'stacks'})<br/><span style="font-size: 10px; color: #666;">${gutters.downspoutElbows} elbows/shoes, ${gutters.downspoutClamps} wall clamps</span></td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${gutters.downspoutMeters.toFixed(1)} m</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${gutters.downspoutPieces} pcs (${gutters.gutterSectionLength.toFixed(1)}m)</td>
         </tr>
         ` : ''}
       </tbody>

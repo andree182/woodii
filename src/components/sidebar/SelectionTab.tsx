@@ -7,6 +7,7 @@ import {
   getFloorJoistHeightAtLevel,
   getWallLength,
   isRoofFloorEnabled,
+  resolveRoofCovers,
 } from '../../utils/wallGeometry';
 import {
   DEFAULT_ATTIC_WIDTH_RATIO,
@@ -32,7 +33,7 @@ export default function SelectionTab() {
     addInternalWall,
     setRoofConfig,
     setTopCoverConfig,
-    roofCovers,
+    roofCovers: rawRoofCovers,
     structuralConfig,
     setRoofCoversConfig,
     setFloorOpening,
@@ -40,6 +41,8 @@ export default function SelectionTab() {
     setFloorJoistHeight,
     resetProject,
   } = useProjectStore();
+
+  const roofCovers = resolveRoofCovers(rawRoofCovers);
 
   const selectedId = uiState.selectedId;
   const selectedType = uiState.selectedType;
@@ -1289,7 +1292,7 @@ export default function SelectionTab() {
               </div>
 
               {/* Gable Board */}
-              <div>
+              <div style={{ borderBottom: '1px solid #222', paddingBottom: '8px' }}>
                 <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>Gable Wind Board</label>
                 <select
                   value={roofCovers.gableMaterial}
@@ -1320,6 +1323,156 @@ export default function SelectionTab() {
                         min="0.05"
                         value={roofCovers.gableHeight}
                         onChange={(e) => setRoofCoversConfig({ gableHeight: parseFloat(e.target.value) || 0.18 })}
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Roof Flashing (with overlap) */}
+              <div style={{ borderBottom: '1px solid #222', paddingBottom: '8px' }}>
+                <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>
+                  Roof Flashing (Drip Edge &amp; Gable Trim)
+                </label>
+                <select
+                  value={roofCovers.flashingMaterial}
+                  onChange={(e) =>
+                    setRoofCoversConfig({
+                      flashingMaterial: e.target.value as RoofCoversConfig['flashingMaterial'],
+                    })
+                  }
+                  style={{ width: '100%', padding: '8px', backgroundColor: '#1a1a1a', border: '1px solid #444', borderRadius: '6px', color: '#e0e0e0', fontSize: '12px', marginBottom: '6px' }}
+                >
+                  <option value="none">None (Disabled)</option>
+                  <option value="steel">Coated / Galvanized Steel</option>
+                  <option value="aluminum">Aluminum Sheet Metal</option>
+                  <option value="copper">Copper Sheet Metal</option>
+                </select>
+                {roofCovers.flashingMaterial !== 'none' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Piece Len (m)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.5"
+                        max="6.0"
+                        value={roofCovers.flashingPieceLength}
+                        onChange={(e) =>
+                          setRoofCoversConfig({
+                            flashingPieceLength: Math.max(0.5, parseFloat(e.target.value) || 2.0),
+                          })
+                        }
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Overlap (m)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max={Math.max(0.1, roofCovers.flashingPieceLength * 0.5)}
+                        value={roofCovers.flashingOverlap}
+                        onChange={(e) => {
+                          const parsed = parseFloat(e.target.value);
+                          setRoofCoversConfig({
+                            flashingOverlap: Number.isNaN(parsed)
+                              ? 0.1
+                              : Math.max(0, Math.min(parsed, roofCovers.flashingPieceLength * 0.5)),
+                          });
+                        }}
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Width (m)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.05"
+                        max="0.30"
+                        value={roofCovers.flashingWidth}
+                        onChange={(e) =>
+                          setRoofCoversConfig({
+                            flashingWidth: Math.max(0.05, parseFloat(e.target.value) || 0.12),
+                          })
+                        }
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Rain Gutters & Downspouts */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', color: '#eee', fontWeight: 600, marginBottom: '4px' }}>
+                  Rain Gutters &amp; Downspouts
+                </label>
+                <select
+                  value={roofCovers.gutterMaterial}
+                  onChange={(e) =>
+                    setRoofCoversConfig({
+                      gutterMaterial: e.target.value as RoofCoversConfig['gutterMaterial'],
+                    })
+                  }
+                  style={{ width: '100%', padding: '8px', backgroundColor: '#1a1a1a', border: '1px solid #444', borderRadius: '6px', color: '#e0e0e0', fontSize: '12px', marginBottom: '6px' }}
+                >
+                  <option value="none">None (Disabled)</option>
+                  <option value="pvc">PVC Rain Gutter System</option>
+                  <option value="steel">Coated / Galvanized Steel</option>
+                  <option value="aluminum">Aluminum Rain Gutter System</option>
+                  <option value="copper">Copper Rain Gutter System</option>
+                </select>
+                {roofCovers.gutterMaterial !== 'none' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Gutter Ø (m)</label>
+                      <input
+                        type="number"
+                        step="0.005"
+                        min="0.08"
+                        max="0.20"
+                        value={roofCovers.gutterDiameter}
+                        onChange={(e) =>
+                          setRoofCoversConfig({
+                            gutterDiameter: Math.max(0.08, parseFloat(e.target.value) || 0.125),
+                          })
+                        }
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Section (m)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="1.0"
+                        max="6.0"
+                        value={roofCovers.gutterSectionLength}
+                        onChange={(e) =>
+                          setRoofCoversConfig({
+                            gutterSectionLength: Math.max(1.0, parseFloat(e.target.value) || 3.0),
+                          })
+                        }
+                        style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Pipe Ø (m)</label>
+                      <input
+                        type="number"
+                        step="0.005"
+                        min="0.05"
+                        max="0.15"
+                        value={roofCovers.downspoutDiameter}
+                        onChange={(e) =>
+                          setRoofCoversConfig({
+                            downspoutDiameter: Math.max(0.05, parseFloat(e.target.value) || 0.08),
+                          })
+                        }
                         style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
                       />
                     </div>

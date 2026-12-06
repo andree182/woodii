@@ -1,13 +1,27 @@
 import { useProjectStore } from '../../../store';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
-import { getInsulationLabel, getSheetingLabel, getSideCoverLabel } from '../../../utils/wallGeometry';
+import {
+  getFlashingMaterialLabel,
+  getGutterMaterialLabel,
+  getInsulationLabel,
+  getSheetingLabel,
+  getSideCoverLabel,
+  resolveRoofCovers,
+} from '../../../utils/wallGeometry';
 
 export default function CoversInstallationPlan() {
   const state = useProjectStore();
   const coversBOM = calculateCoversBOM(state);
 
-  const { roof, walls, insulation, totals } = coversBOM;
+  const { roof, walls, insulation, flashing, gutters, totals } = coversBOM;
   const { topCover, wallCovers } = state;
+  const roofCovers = resolveRoofCovers(state.roofCovers);
+  const hasAnyRoofTrim =
+    roofCovers.soffitMaterial !== 'none' ||
+    roofCovers.fasciaMaterial !== 'none' ||
+    roofCovers.gableMaterial !== 'none' ||
+    flashing.material !== 'none' ||
+    gutters.material !== 'none';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -34,16 +48,28 @@ export default function CoversInstallationPlan() {
           <strong>Roof Top Cover:</strong> {topCover.material === 'shingles' ? `${totals.roofShinglesCount} Shingles` : topCover.material === 'tiles' ? `${totals.roofTilesCount} Tiles` : `${totals.roofPlatesCount} Aluminum Plates`} ({topCover.width}x{topCover.height}m)
         </div>
 
-        {state.roofCovers && (state.roofCovers.soffitMaterial !== 'none' || state.roofCovers.fasciaMaterial !== 'none' || state.roofCovers.gableMaterial !== 'none') && (
+        {hasAnyRoofTrim && (
           <div style={{ borderTop: '1px solid #2a2a2a', marginTop: '4px', paddingTop: '4px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-            {state.roofCovers.soffitMaterial !== 'none' && (
+            {roofCovers.soffitMaterial !== 'none' && (
               <div><strong>Roof Soffit:</strong> {totals.soffitPieces} boards of length 4.0m ({totals.soffitMeters.toFixed(1)}m total)</div>
             )}
-            {state.roofCovers.fasciaMaterial !== 'none' && (
+            {roofCovers.fasciaMaterial !== 'none' && (
               <div><strong>Eaves Fascia:</strong> {totals.fasciaPieces} boards of length 4.0m ({totals.fasciaMeters.toFixed(1)}m total)</div>
             )}
-            {state.roofCovers.gableMaterial !== 'none' && (
+            {roofCovers.gableMaterial !== 'none' && (
               <div><strong>Gable Wind Board:</strong> {totals.gablePieces} boards of length 4.0m ({totals.gableMeters.toFixed(1)}m total)</div>
+            )}
+            {flashing.material !== 'none' && (
+              <div>
+                <strong>Roof Flashing ({getFlashingMaterialLabel(flashing.material)}):</strong>{' '}
+                {flashing.totalPieces} pcs of {flashing.pieceLength.toFixed(1)}m ({flashing.totalPurchasedMeters.toFixed(1)}m purchased; {flashing.totalNetMeters.toFixed(1)}m net + {flashing.totalOverlapMeters.toFixed(2)}m across {flashing.overlapJoints} overlap joints @ {(flashing.overlap * 1000).toFixed(0)}mm)
+              </div>
+            )}
+            {gutters.material !== 'none' && (
+              <div>
+                <strong>Rain Gutters ({getGutterMaterialLabel(gutters.material)}):</strong>{' '}
+                {gutters.gutterSections} × {gutters.gutterSectionLength.toFixed(1)}m troughs ({gutters.gutterMeters.toFixed(1)}m, Ø{(gutters.gutterDiameter * 1000).toFixed(0)}mm) · {gutters.downspoutPieces} downspout pipes ({gutters.downspoutMeters.toFixed(1)}m, Ø{(gutters.downspoutDiameter * 1000).toFixed(0)}mm)
+              </div>
             )}
           </div>
         )}
@@ -124,18 +150,44 @@ export default function CoversInstallationPlan() {
               <div>• Row structure: <strong style={{ color: '#fff' }}>{roof.rowsCount} rows</strong>, laying <strong style={{ color: '#fff' }}>{roof.piecesPerRow} pieces</strong> horizontally per row.</div>
             </div>
           </div>
-          {state.roofCovers && (state.roofCovers.soffitMaterial !== 'none' || state.roofCovers.fasciaMaterial !== 'none' || state.roofCovers.gableMaterial !== 'none') && (
+          {hasAnyRoofTrim && (
             <div style={{ borderTop: '1px solid #2a2a2a', paddingTop: '6px' }}>
-              <strong>Overhangs & Trims Installation:</strong>
+              <strong>Overhangs, Flashing &amp; Gutters Installation:</strong>
               <div style={{ color: '#aaa', marginTop: '2px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                {state.roofCovers.soffitMaterial !== 'none' && (
-                  <div>• Soffit bottom covers: Lay {totals.soffitPieces} boards ({totals.soffitMeters.toFixed(1)}m total) under eaves & gable overhangs.</div>
+                {roofCovers.soffitMaterial !== 'none' && (
+                  <div>• Soffit bottom covers: Lay {totals.soffitPieces} boards ({totals.soffitMeters.toFixed(1)}m total) under eaves &amp; gable overhangs.</div>
                 )}
-                {state.roofCovers.fasciaMaterial !== 'none' && (
+                {roofCovers.fasciaMaterial !== 'none' && (
                   <div>• Eaves Fascia boards: Install {totals.fasciaPieces} boards ({totals.fasciaMeters.toFixed(1)}m total) along the eave ends of rafters.</div>
                 )}
-                {state.roofCovers.gableMaterial !== 'none' && (
+                {roofCovers.gableMaterial !== 'none' && (
                   <div>• Gable Wind boards: Install {totals.gablePieces} boards ({totals.gableMeters.toFixed(1)}m total) along the slanted pitch gable edges.</div>
+                )}
+                {flashing.material !== 'none' && (
+                  <div>
+                    • Metal Roof Flashing ({getFlashingMaterialLabel(flashing.material)}, {(flashing.width * 1000).toFixed(0)}mm strip, {(flashing.overlap * 1000).toFixed(0)}mm lap):{' '}
+                    Install <strong style={{ color: '#fff' }}>{flashing.eavePieces} pcs</strong> along eaves ({flashing.eaveNetMeters.toFixed(1)}m net) and{' '}
+                    <strong style={{ color: '#fff' }}>{flashing.gablePieces} pcs</strong> along gable/rake edges ({flashing.gableNetMeters.toFixed(1)}m net) — total{' '}
+                    <strong style={{ color: '#fff' }}>{flashing.totalPieces} pcs × {flashing.pieceLength.toFixed(1)}m</strong> ({flashing.totalPurchasedMeters.toFixed(1)}m).
+                  </div>
+                )}
+                {gutters.material !== 'none' && (
+                  <>
+                    <div>
+                      • Rain Gutters ({getGutterMaterialLabel(gutters.material)}, Ø{(gutters.gutterDiameter * 1000).toFixed(0)}mm, {gutters.gutterRuns} {gutters.gutterRuns === 1 ? 'eave run' : 'eave runs'}):{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.gutterSections} sections × {gutters.gutterSectionLength.toFixed(1)}m</strong> ({gutters.gutterMeters.toFixed(1)}m),{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.gutterBrackets} hooks/brackets</strong> (≤600mm spacing),{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.endCaps} end caps</strong>,{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.outlets} drop outlets</strong>
+                      {gutters.gutterConnectors > 0 ? `, ${gutters.gutterConnectors} union connectors` : ''}.
+                    </div>
+                    <div>
+                      • Downspouts (Ø{(gutters.downspoutDiameter * 1000).toFixed(0)}mm, {gutters.downspoutCount} {gutters.downspoutCount === 1 ? 'stack' : 'stacks'}):{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.downspoutPieces} pipe lengths × {gutters.gutterSectionLength.toFixed(1)}m</strong> ({gutters.downspoutMeters.toFixed(1)}m required),{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.downspoutElbows} elbows/shoes</strong>,{' '}
+                      <strong style={{ color: '#fff' }}>{gutters.downspoutClamps} wall pipe clamps</strong>.
+                    </div>
+                  </>
                 )}
               </div>
             </div>
