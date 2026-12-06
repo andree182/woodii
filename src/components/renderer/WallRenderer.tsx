@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { SideCoverConfig, SubObject, Wall } from '../../types';
 import { useProjectStore } from '../../store';
-import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
+import { FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
@@ -368,7 +368,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
                     transparent={isTransparent}
                     opacity={layerOpacity}
                     depthWrite={!isTransparent}
-                    side={isTransparent ? DoubleSide : FrontSide}
+                    side={FrontSide}
                   />
                 </mesh>
               );

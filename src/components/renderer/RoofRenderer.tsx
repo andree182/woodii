@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useProjectStore } from '../../store';
-import { DoubleSide, FrontSide, Shape } from 'three';
+import { FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
 import {
   DEFAULT_ROOF_COVERS,
@@ -16,6 +17,7 @@ import {
 } from '../../utils/framing/roofGenerator';
 
 export default function RoofRenderer() {
+  const [hoveredPart, setHoveredPart] = useState<string | null>(null);
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
   const roof = useProjectStore((state) => state.roof);
@@ -232,6 +234,20 @@ export default function RoofRenderer() {
     return shape;
   };
 
+  // Helper: creates a sloped parallelogram shape centered around x = 0 so Three.js transparent sorting uses the slope's true midpoint
+  const createCenteredSlopeShape = (L: number, H: number) => {
+    const shape = new Shape();
+    const tanTheta = Math.tan(angleRad);
+    const halfL = L / 2;
+
+    shape.moveTo(-halfL, 0);
+    shape.lineTo(halfL, 0);
+    shape.lineTo(halfL - H * tanTheta, H);
+    shape.lineTo(-halfL - H * tanTheta, H);
+    shape.closePath();
+    return shape;
+  };
+
   // Helper: Renders sloped trims (Gable Wind Board) seated cleanly beneath roof sheathing with plumb-cut ends
   const renderGableTrim = (slopeL: number, zPos: number, isFlat = false) => {
     if (roofCovers.gableMaterial === 'none') return null;
@@ -255,9 +271,17 @@ export default function RoofRenderer() {
   };
 
   // Render method for a single slope group
-  const renderSlopeAssembly = (posX: number, posY: number, rotation: [number, number, number], isFlat = false) => {
+  const renderSlopeAssembly = (
+    partKey: string,
+    posX: number,
+    posY: number,
+    rotation: [number, number, number],
+    isFlat = false
+  ) => {
     const isSelected = uiState.selectedId === 'roof';
     const activeColor = isSelected ? '#ff8c00' : matProps.color;
+    const slopeOpacity =
+      mode === 'seeThrough' && hoveredPart === partKey ? matProps.opacity * 0.25 : matProps.opacity;
 
     return (
       <group position={[posX, posY, 0]} rotation={rotation}>
@@ -295,24 +319,33 @@ export default function RoofRenderer() {
             )}
           </>
         ) : (
-          /* Solid or See-through Mode: Render full slope block matching exact sheathing/rafter build-up height */
+          /* Solid or See-through Mode: Render full slope block centered at slopeLength/2 for accurate depth sorting */
           <group>
             {(() => {
-              const shape = createSlopeShape(slopeLength, roofLayerHeight);
+              const shape = createCenteredSlopeShape(slopeLength, roofLayerHeight);
               return (
                 <mesh
-                  position={[0, 0, -roofDepth / 2]}
+                  position={[slopeLength / 2, 0, -roofDepth / 2]}
                   castShadow
                   receiveShadow
                   onClick={(e) => {
                     e.stopPropagation();
                     selectObject('roof', 'roof');
                   }}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setHoveredPart(partKey);
+                  }}
+                  onPointerOut={() => {
+                    setHoveredPart((prev) => (prev === partKey ? null : prev));
+                  }}
                 >
                   <extrudeGeometry args={[shape, { depth: roofDepth, bevelEnabled: false }]} />
                   <meshStandardMaterial
                     {...matProps}
                     color={activeColor}
+                    opacity={slopeOpacity}
+                    side={FrontSide}
                     roughness={0.5}
                   />
                 </mesh>
@@ -338,7 +371,7 @@ export default function RoofRenderer() {
 
     return (
       <group onClick={(e) => { e.stopPropagation(); selectObject('roof', 'roof'); }}>
-        {renderSlopeAssembly(posX, posY, [0, 0, -angleRad], true)}
+        {renderSlopeAssembly('flat', posX, posY, [0, 0, -angleRad], true)}
 
         {/* Eaves Fascia Boards (Vertical Cladding) in sheathing mode */}
         {mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none' && (
@@ -390,10 +423,10 @@ export default function RoofRenderer() {
         }}
       >
         {/* Right slope assembly */}
-        {renderSlopeAssembly(0, topElevation + halfGableWidth * Math.tan(angleRad), [0, 0, -angleRad])}
+        {renderSlopeAssembly('right', 0, topElevation + halfGableWidth * Math.tan(angleRad), [0, 0, -angleRad])}
 
         {/* Left slope assembly */}
-        {renderSlopeAssembly(0, topElevation + halfGableWidth * Math.tan(angleRad), [0, Math.PI, -angleRad])}
+        {renderSlopeAssembly('left', 0, topElevation + halfGableWidth * Math.tan(angleRad), [0, Math.PI, -angleRad])}
 
         {/* Ridge Cap covering the saddle roof ridge line in sheathing & solid modes */}
         {(mode === 'sheathing' || mode === 'solid') && renderRidgeCap(roofDepth, ridgeApexY)}
@@ -520,16 +553,31 @@ export default function RoofRenderer() {
                       return null;
                     }
                     const shape = createGableShape(layer.xOffset);
+                    const gableKey = `gable-${end.key}`;
+                    const gableOpacity =
+                      mode === 'seeThrough' && hoveredPart === gableKey ? layer.opacity * 0.25 : layer.opacity;
                     return (
-                      <mesh key={`${end.key}-gable-${layer.suffix}`} position={[0, 0, layer.zOffset]} castShadow receiveShadow>
+                      <mesh
+                        key={`${end.key}-gable-${layer.suffix}`}
+                        position={[0, 0, layer.zOffset]}
+                        castShadow
+                        receiveShadow
+                        onPointerOver={(e) => {
+                          e.stopPropagation();
+                          setHoveredPart(gableKey);
+                        }}
+                        onPointerOut={() => {
+                          setHoveredPart((prev) => (prev === gableKey ? null : prev));
+                        }}
+                      >
                         <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
                         <meshStandardMaterial
                           color={isSelected ? '#ff8c00' : layer.color}
                           roughness={0.7}
                           transparent={mode === 'seeThrough'}
-                          opacity={layer.opacity}
+                          opacity={gableOpacity}
                           depthWrite={mode !== 'seeThrough'}
-                          side={mode === 'seeThrough' ? DoubleSide : FrontSide}
+                          side={FrontSide}
                         />
                       </mesh>
                     );
