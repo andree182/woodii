@@ -1224,27 +1224,34 @@ export const useProjectStore = create<ProjectStore>()(
         if (!project || !project.dimensions || !project.floors) return {};
         return {
           buildingType: project.buildingType || state.buildingType,
-          dimensions: { ...state.dimensions, ...project.dimensions },
-          roof: { ...state.roof, ...project.roof },
-          foundation: project.foundation || state.foundation,
-          wallLayers: project.wallLayers || state.wallLayers,
-          wallPreset: project.wallPreset || state.wallPreset,
+          dimensions: { ...INITIAL_PROJECT_STATE.dimensions, ...project.dimensions },
+          roof: {
+            ...INITIAL_PROJECT_STATE.roof,
+            ...(project.roof || {}),
+            roofOpening: project.roof?.roofOpening,
+          },
+          foundation: project.foundation || INITIAL_PROJECT_STATE.foundation,
+          wallLayers: project.wallLayers || INITIAL_PROJECT_STATE.wallLayers,
+          wallPreset: project.wallPreset || INITIAL_PROJECT_STATE.wallPreset,
           structuralConfig: {
-            showDimensionsOnDrag: true,
-            ...state.structuralConfig,
+            ...INITIAL_PROJECT_STATE.structuralConfig,
             ...(project.structuralConfig || {}),
           },
-          topCover: project.topCover ? { ...state.topCover, ...project.topCover } : state.topCover,
+          topCover: project.topCover
+            ? { ...INITIAL_PROJECT_STATE.topCover, ...project.topCover }
+            : INITIAL_PROJECT_STATE.topCover,
           wallCovers: project.wallCovers
             ? {
-                external: { ...state.wallCovers.external, ...project.wallCovers.external },
-                internal: { ...state.wallCovers.internal, ...project.wallCovers.internal },
+                external: { ...INITIAL_PROJECT_STATE.wallCovers.external, ...project.wallCovers.external },
+                internal: { ...INITIAL_PROJECT_STATE.wallCovers.internal, ...project.wallCovers.internal },
               }
-            : state.wallCovers,
-          roofCovers: project.roofCovers ? { ...state.roofCovers, ...project.roofCovers } : state.roofCovers,
+            : INITIAL_PROJECT_STATE.wallCovers,
+          roofCovers: project.roofCovers
+            ? { ...DEFAULT_ROOF_COVERS, ...project.roofCovers }
+            : DEFAULT_ROOF_COVERS,
           insulation: project.insulation
-            ? { ...(state.insulation || DEFAULT_INSULATION_CONFIG), ...project.insulation }
-            : state.insulation,
+            ? { ...DEFAULT_INSULATION_CONFIG, ...project.insulation }
+            : DEFAULT_INSULATION_CONFIG,
           floors: project.floors,
           uiState: { ...state.uiState, selectedId: null, selectedType: null },
         };

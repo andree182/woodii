@@ -8,7 +8,9 @@ import {
   generateRoof,
 } from '../roofGenerator';
 import { generateFloorJoists } from '../floorGenerator';
+import { generateFraming } from '../../framingEngine';
 import { calculateCoversBOM, calculateOverlappedPieces } from '../../coversCalculator';
+import { DEMO_PROJECTS } from '../../demos';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS, getTotalBuildingWallHeight } from '../../wallGeometry';
@@ -528,5 +530,66 @@ describe('Issues Verification Suite', () => {
     expect(flatBom.gutters.endCaps).toBe(2);
     expect(flatBom.gutters.downspoutCount).toBe(1);
     expect(flatBom.gutters.outlets).toBe(1);
+  });
+
+  it('provides valid 5x3.5 flat/saddle, 6x6 house, and 2m-loft tiny house sample projects', () => {
+    expect(DEMO_PROJECTS.cabin_5x35_flat).toBeDefined();
+    expect(DEMO_PROJECTS.cabin_5x35_saddle).toBeDefined();
+    expect(DEMO_PROJECTS.complete_house_6x6).toBeDefined();
+    expect(DEMO_PROJECTS.tiny_house).toBeDefined();
+
+    // 5x3.5 flat: no top/attic floor
+    expect(DEMO_PROJECTS.cabin_5x35_flat.project.dimensions.width).toBe(5.0);
+    expect(DEMO_PROJECTS.cabin_5x35_flat.project.dimensions.depth).toBe(3.5);
+    expect(DEMO_PROJECTS.cabin_5x35_flat.project.roof.type).toBe('flat');
+    expect(DEMO_PROJECTS.cabin_5x35_flat.project.roof.hasRoofFloor).toBe(false);
+
+    // 5x3.5 saddle: with top/attic floor
+    expect(DEMO_PROJECTS.cabin_5x35_saddle.project.dimensions.width).toBe(5.0);
+    expect(DEMO_PROJECTS.cabin_5x35_saddle.project.dimensions.depth).toBe(3.5);
+    expect(DEMO_PROJECTS.cabin_5x35_saddle.project.roof.type).toBe('saddle');
+    expect(DEMO_PROJECTS.cabin_5x35_saddle.project.roof.hasRoofFloor).toBe(true);
+
+    // 6x6 complete house: 2 floors with inner rooms
+    expect(DEMO_PROJECTS.complete_house_6x6.project.dimensions.width).toBe(6.0);
+    expect(DEMO_PROJECTS.complete_house_6x6.project.dimensions.depth).toBe(6.0);
+    expect(DEMO_PROJECTS.complete_house_6x6.project.floors.length).toBe(2);
+    expect((DEMO_PROJECTS.complete_house_6x6.project.floors[0].internalWalls || []).length).toBeGreaterThan(1);
+    expect((DEMO_PROJECTS.complete_house_6x6.project.floors[1].internalWalls || []).length).toBeGreaterThan(2);
+
+    // Adjusted tiny house: 2m sleeping top floor + generous windows
+    const tiny = DEMO_PROJECTS.tiny_house.project;
+    expect(tiny.floors.length).toBe(2);
+    expect(tiny.floors[1].height).toBe(2.0);
+    const tinyWindows = tiny.floors
+      .flatMap((f) => f.walls)
+      .flatMap((w) => w.subObjects)
+      .filter((s) => s.type === 'window');
+    expect(tinyWindows.length).toBeGreaterThan(9);
+
+    // Every demo project must generate valid framing and BOM with no NaNs
+    for (const [key, { project }] of Object.entries(DEMO_PROJECTS)) {
+      const fullState: ProjectState = {
+        ...makeState(),
+        ...project,
+        roofCovers: project.roofCovers ?? DEFAULT_ROOF_COVERS,
+      };
+      const members = generateFraming(fullState);
+      expect(members.length).toBeGreaterThan(20);
+      for (const m of members) {
+        if (m.position.some((v) => Number.isNaN(v)) || m.size.some((v) => Number.isNaN(v) || v <= 0)) {
+          throw new Error(`Demo "${key}" produced invalid member ${m.id}`);
+        }
+      }
+      const bom = calculateCoversBOM(fullState);
+      expect(bom.roof.roofArea).toBeGreaterThan(0);
+
+      if (key === 'cabin_5x35_flat') {
+        expect(members.filter((m) => m.floorId === 'floor-roof').length).toBe(0);
+      }
+      if (key === 'cabin_5x35_saddle') {
+        expect(members.filter((m) => m.floorId === 'floor-roof').length).toBeGreaterThan(0);
+      }
+    }
   });
 });
