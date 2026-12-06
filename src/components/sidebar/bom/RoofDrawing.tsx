@@ -6,22 +6,16 @@ import {
   generateRoofCrossSectionSVG,
   generateRoofPlanSVG,
 } from './roofDrawingUtils';
-import { generateFloorFramePlanSVG } from './floorDrawingUtils';
-import { getFloorJoistHeightAtLevel, isRoofFloorEnabled } from '../../../utils/wallGeometry';
 
 interface RoofDrawingProps {
   state: ProjectState;
   roofMembers: FramingMember[];
-  roofFloorMembers?: FramingMember[];
   getCutIdentifier: (nominal: string, length: number) => string;
 }
 
-export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [], getCutIdentifier }: RoofDrawingProps) {
-  const [view, setView] = useState<'section' | 'roofPlan' | 'roofFloor'>('section');
+export default function RoofDrawing({ state, roofMembers, getCutIdentifier }: RoofDrawingProps) {
+  const [view, setView] = useState<'section' | 'roofPlan'>('section');
   const [isMaximized, setIsMaximized] = useState(false);
-
-  const hasRoofFloor = isRoofFloorEnabled(state.roof) && roofFloorMembers.length > 0;
-  const activeView = view === 'roofFloor' && !hasRoofFloor ? 'roofPlan' : view;
 
   useEffect(() => {
     if (!isMaximized) return;
@@ -89,37 +83,17 @@ export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [],
     image.src = blobURL;
   };
 
-  const roofFloorJoistH = getFloorJoistHeightAtLevel(
-    state.floors.length,
-    state.floors,
-    state.roof,
-    state.structuralConfig
-  );
+  const buildSvg = (targetView: 'section' | 'roofPlan', svgId: string) =>
+    targetView === 'section'
+      ? generateRoofCrossSectionSVG(state, roofMembers, getCutIdentifier, false, svgId)
+      : generateRoofPlanSVG(state, roofMembers, false, svgId);
 
-  const buildSvg = (targetView: 'section' | 'roofPlan' | 'roofFloor', svgId: string) => {
-    if (targetView === 'section') {
-      return generateRoofCrossSectionSVG(state, roofMembers, getCutIdentifier, false, svgId);
-    }
-    if (targetView === 'roofFloor') {
-      return generateFloorFramePlanSVG(
-        state,
-        roofFloorMembers,
-        state.roof.roofOpening,
-        roofFloorJoistH,
-        getCutIdentifier,
-        false,
-        svgId
-      );
-    }
-    return generateRoofPlanSVG(state, roofMembers, false, svgId);
-  };
-
-  const inlineSvgId = `roof-inline-svg-${activeView}`;
-  const modalSvgId = `roof-modal-svg-${activeView}`;
+  const inlineSvgId = `roof-inline-svg-${view}`;
+  const modalSvgId = `roof-modal-svg-${view}`;
 
   const renderSvgBox = (isModal: boolean) => {
     const idToUse = isModal ? modalSvgId : inlineSvgId;
-    const svgStr = buildSvg(activeView, idToUse);
+    const svgStr = buildSvg(view, idToUse);
     return (
       <div
         onClick={isModal ? undefined : () => setIsMaximized(true)}
@@ -162,17 +136,12 @@ export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [],
       </div>
 
       <div style={{ display: 'flex', gap: '6px' }}>
-        <button onClick={() => setView('section')} style={tabBtnStyle(activeView === 'section')}>
-          Cross-Section
+        <button onClick={() => setView('section')} style={tabBtnStyle(view === 'section')}>
+          Cross-Section & Rafter Cut
         </button>
-        <button onClick={() => setView('roofPlan')} style={tabBtnStyle(activeView === 'roofPlan')}>
+        <button onClick={() => setView('roofPlan')} style={tabBtnStyle(view === 'roofPlan')}>
           Roof (Top-Down)
         </button>
-        {hasRoofFloor && (
-          <button onClick={() => setView('roofFloor')} style={tabBtnStyle(activeView === 'roofFloor')}>
-            Roof Floor Frame
-          </button>
-        )}
       </div>
 
       {renderSvgBox(false)}
@@ -262,11 +231,11 @@ export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [],
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
               <h3 style={{ margin: 0, color: '#ff8c00', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Roof Construction Plan ({activeView === 'section' ? 'Cross-Section & Rafter Cut' : activeView === 'roofFloor' ? 'Roof Floor Frame (Top-Down)' : 'Roof (Top-Down)'})
+                Roof Construction Plan ({view === 'section' ? 'Cross-Section & Rafter Cut' : 'Roof (Top-Down)'})
               </h3>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
-                  onClick={() => downloadSVG(modalSvgId, `roof-${activeView}.svg`)}
+                  onClick={() => downloadSVG(modalSvgId, `roof-${view}.svg`)}
                   style={{
                     padding: '6px 12px',
                     backgroundColor: '#ff8c00',
@@ -281,7 +250,7 @@ export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [],
                   Download SVG
                 </button>
                 <button
-                  onClick={() => downloadPNG(modalSvgId, `roof-${activeView}.png`)}
+                  onClick={() => downloadPNG(modalSvgId, `roof-${view}.png`)}
                   style={{
                     padding: '6px 12px',
                     backgroundColor: '#ff8c00',
@@ -313,18 +282,13 @@ export default function RoofDrawing({ state, roofMembers, roofFloorMembers = [],
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', maxWidth: '480px' }}>
-              <button onClick={() => setView('section')} style={tabBtnStyle(activeView === 'section')}>
-                Cross-Section
+            <div style={{ display: 'flex', gap: '8px', maxWidth: '360px' }}>
+              <button onClick={() => setView('section')} style={tabBtnStyle(view === 'section')}>
+                Cross-Section & Rafter Cut
               </button>
-              <button onClick={() => setView('roofPlan')} style={tabBtnStyle(activeView === 'roofPlan')}>
+              <button onClick={() => setView('roofPlan')} style={tabBtnStyle(view === 'roofPlan')}>
                 Roof (Top-Down)
               </button>
-              {hasRoofFloor && (
-                <button onClick={() => setView('roofFloor')} style={tabBtnStyle(activeView === 'roofFloor')}>
-                  Roof Floor Frame
-                </button>
-              )}
             </div>
 
             <div style={{ backgroundColor: '#151515', borderRadius: '8px', padding: '16px', border: '1px solid #333' }}>

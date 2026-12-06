@@ -615,7 +615,6 @@ export default function BOMTab() {
                               <RoofDrawing
                                 state={state}
                                 roofMembers={roofMembers}
-                                roofFloorMembers={roofFloorJoists}
                                 getCutIdentifier={getCutIdentifier}
                               />
                               <RoofCutList roofMembers={roofMembers} getCutIdentifier={getCutIdentifier} />
