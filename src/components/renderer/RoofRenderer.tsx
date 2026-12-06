@@ -1,9 +1,15 @@
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
-import { DEFAULT_ROOF_COVERS, clipRectToRoofPlanes, isRoofFloorEnabled } from '../../utils/wallGeometry';
+import {
+  DEFAULT_ROOF_COVERS,
+  clipRectToRoofPlanes,
+  getTotalBuildingWallHeight,
+  isRoofFloorEnabled,
+} from '../../utils/wallGeometry';
 import { SideCoverConfig } from '../../types';
 import {
+  RAFTER_HEIGHT,
   SHINGLE_THICKNESS,
   computeShingleRows,
   getGableOverhang,
@@ -21,18 +27,21 @@ export default function RoofRenderer() {
   const roofCovers = useProjectStore((state) => state.roofCovers) || DEFAULT_ROOF_COVERS;
   const selectObject = useProjectStore((state) => state.selectObject);
 
-  const { width, depth, heightPerFloor } = dimensions;
-  const totalFloors = floors.length;
-  const topElevation = totalFloors * heightPerFloor;
+  const { width, depth } = dimensions;
+  const topElevation = getTotalBuildingWallHeight(floors, dimensions);
 
   if (uiState.seeThroughMode === 'studsOnly') return null;
 
-  const { overhang: eaveOverhang, inclination, thickness, type } = roof;
+  const { overhang: eaveOverhang, inclination, type } = roof;
   const gableOverhang = getGableOverhang(roof);
   const angleRad = (inclination * Math.PI) / 180;
   const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;
-  const roofDepth = depth + gableOverhang * 2 + gableThickness * 2;
+  // Total roof depth along Z matches framing (fly rafters tucked inside gable wind boards) across all view modes
+  const roofDepth = depth + gableOverhang * 2;
+  const sheetT = topCover.sheetingMaterial !== 'none' ? (topCover.sheetingThickness || 0.015) : 0;
+  // Unified physical roof layer height (rafters + sheathing) so solid/seeThrough matches sheathing/studsOnly identically
+  const roofLayerHeight = RAFTER_HEIGHT + sheetT;
 
   // Slope Geometry details
   let slopeLength = 0;
@@ -81,8 +90,8 @@ export default function RoofRenderer() {
     const sheetT = topCover.sheetingThickness || 0.015;
     const gap = 0.003;
 
-    // Align OSB sheathing flush with the top face of the plumb-cut rafters (y = 0.14)
-    const xStartOffset = -0.14 * Math.tan(angleRad);
+    // Align OSB sheathing flush with the top face of the plumb-cut rafters (y = RAFTER_HEIGHT)
+    const xStartOffset = -RAFTER_HEIGHT * Math.tan(angleRad);
     const numRows = Math.ceil(slopeL / (sheetH + gap));
     const panels: React.ReactNode[] = [];
 
@@ -104,7 +113,7 @@ export default function RoofRenderer() {
           panels.push(
             <mesh
               key={`sheathing-${r}-${panelIdx}`}
-              position={[xStartOffset + px + ph / 2, 0.14 + sheetT / 2, (zStart + zEnd) / 2]}
+              position={[xStartOffset + px + ph / 2, RAFTER_HEIGHT + sheetT / 2, (zStart + zEnd) / 2]}
             >
               <boxGeometry args={[ph, sheetT, pw]} />
               <meshStandardMaterial color="#bfa37a" roughness={0.8} />
@@ -129,8 +138,7 @@ export default function RoofRenderer() {
     const shingles: React.ReactNode[] = [];
 
     const color = topCover.material === 'shingles' ? '#3e3e3e' : (topCover.material === 'tiles' ? '#b24a2c' : '#7f8c8d');
-    const sheetT = topCover.sheetingMaterial !== 'none' ? topCover.sheetingThickness : 0;
-    const baseHeight = mode === 'sheathing' ? (0.14 + sheetT) : (0.14 + thickness);
+    const baseHeight = roofLayerHeight;
 
     const rows = computeShingleRows(
       slopeL,
@@ -168,6 +176,44 @@ export default function RoofRenderer() {
     return <group>{shingles}</group>;
   };
 
+  // Helper: Renders ridge cap shingles / flashing covering the saddle roof ridge seam
+  const renderRidgeCap = (ridgeLenZ: number, ridgeApexY: number) => {
+    const color = topCover.material === 'shingles' ? '#363636' : (topCover.material === 'tiles' ? '#a23f24' : '#707d7e');
+    const capLegWidth = 0.15;
+    const capT = SHINGLE_THICKNESS * 1.4;
+    const pieceLenZ = topCover.material === 'plates' ? ridgeLenZ : Math.min(0.33, Math.max(0.15, topCover.visibleWidth * 0.33));
+    const numPieces = Math.max(1, Math.ceil(ridgeLenZ / pieceLenZ));
+    const pieces: React.ReactNode[] = [];
+
+    for (let i = 0; i < numPieces; i++) {
+      const zStart = -ridgeLenZ / 2 + i * pieceLenZ;
+      const zEnd = Math.min(ridgeLenZ / 2, zStart + pieceLenZ);
+      const pzLen = zEnd - zStart;
+      if (pzLen <= 0.005) continue;
+      const rz = zStart + pzLen / 2;
+      const zGap = numPieces > 1 ? 0.002 : 0;
+      const liftY = (i % 2) * 0.0006;
+
+      pieces.push(
+        <group key={`ridge-cap-${i}`} position={[0, ridgeApexY + liftY, rz]}>
+          <group rotation={[0, 0, -angleRad]}>
+            <mesh position={[capLegWidth / 2, capT / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[capLegWidth, capT, pzLen - zGap]} />
+              <meshStandardMaterial color={color} roughness={0.6} metalness={topCover.material === 'plates' ? 0.8 : 0.1} />
+            </mesh>
+          </group>
+          <group rotation={[0, Math.PI, -angleRad]}>
+            <mesh position={[capLegWidth / 2, capT / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[capLegWidth, capT, pzLen - zGap]} />
+              <meshStandardMaterial color={color} roughness={0.6} metalness={topCover.material === 'plates' ? 0.8 : 0.1} />
+            </mesh>
+          </group>
+        </group>
+      );
+    }
+    return <group>{pieces}</group>;
+  };
+
   // Helper: creates a sloped parallelogram shape with plumb-cut vertical ends in local coordinates
   const createSlopeShape = (L: number, H: number) => {
     const shape = new Shape();
@@ -185,7 +231,7 @@ export default function RoofRenderer() {
     return shape;
   };
 
-  // Helper: Renders sloped trims (Gable Wind Board) with vertical plumb-cut ends
+  // Helper: Renders sloped trims (Gable Wind Board) with vertical plumb-cut ends aligned flush with roof sheathing & fascia
   const renderGableTrim = (slopeL: number, zPos: number) => {
     if (roofCovers.gableMaterial === 'none') return null;
     const boardH = roofCovers.gableHeight || 0.18;
@@ -193,9 +239,12 @@ export default function RoofRenderer() {
     const color = '#5c3a21';
 
     const trimShape = createSlopeShape(slopeL, boardH);
+    const yOffset = roofLayerHeight - boardH;
+    // Compensate horizontal plumb shift when offsetting along local Y so both ends stay strictly plumb with fascia/ridge
+    const xOffset = -yOffset * Math.tan(angleRad);
 
     return (
-      <mesh position={[0, 0.14 - boardH + 0.04, zPos - boardT / 2]} rotation={[0, 0, 0]}>
+      <mesh position={[xOffset, yOffset, zPos - boardT / 2]} rotation={[0, 0, 0]}>
         <extrudeGeometry args={[trimShape, { depth: boardT, bevelEnabled: false }]} />
         <meshStandardMaterial color={color} roughness={0.7} />
       </mesh>
@@ -203,7 +252,7 @@ export default function RoofRenderer() {
   };
 
   // Render method for a single slope group
-  const renderSlopeAssembly = (posX: number, posY: number, rotation: [number, number, number]) => {
+  const renderSlopeAssembly = (posX: number, posY: number, rotation: [number, number, number], isFlat = false) => {
     const isSelected = uiState.selectedId === 'roof';
     const activeColor = isSelected ? '#ff8c00' : matProps.color;
 
@@ -213,19 +262,26 @@ export default function RoofRenderer() {
           <>
             {/* 1. Rafter Soffit (Bottom Cover) */}
             {roofCovers.soffitMaterial !== 'none' && eaveOverhang > 0.01 && (() => {
-              const eaveSlopeLen = Math.min(slopeLength, eaveOverhang / Math.cos(angleRad));
+              const eaveSlopeLen = Math.min(slopeLength, isFlat ? eaveOverhang : eaveOverhang / Math.cos(angleRad));
               return (
-                <group position={[slopeLength - eaveSlopeLen, 0, 0]}>
-                  {renderSoffit(roofDepth - gableThickness * 2, eaveSlopeLen)}
-                </group>
+                <>
+                  <group position={[slopeLength - eaveSlopeLen, 0, 0]}>
+                    {renderSoffit(roofDepth - gableThickness * 2, eaveSlopeLen)}
+                  </group>
+                  {isFlat && (
+                    <group position={[0, 0, 0]}>
+                      {renderSoffit(roofDepth - gableThickness * 2, eaveSlopeLen)}
+                    </group>
+                  )}
+                </>
               );
             })()}
 
             {/* 2. Roof Sheathing */}
-            {renderSheathingSlope(roofDepth - gableThickness * 2, slopeLength)}
+            {renderSheathingSlope(roofDepth, slopeLength)}
 
             {/* 3. Roof Covering (Shingles/Tiles/Plates) */}
-            {renderShinglesSlope(roofDepth - gableThickness * 2, slopeLength)}
+            {renderShinglesSlope(roofDepth, slopeLength)}
 
             {/* 4. Gable Wind Boards */}
             {roofCovers.gableMaterial !== 'none' && (
@@ -236,11 +292,10 @@ export default function RoofRenderer() {
             )}
           </>
         ) : (
-          /* Solid or See-through Mode: Render full slope block */
+          /* Solid or See-through Mode: Render full slope block matching exact sheathing/rafter build-up height */
           <group>
             {(() => {
-              const H = 0.14 + thickness;
-              const shape = createSlopeShape(slopeLength, H);
+              const shape = createSlopeShape(slopeLength, roofLayerHeight);
               return (
                 <mesh
                   position={[0, 0, -roofDepth / 2]}
@@ -262,7 +317,7 @@ export default function RoofRenderer() {
             })()}
             
             {/* Show detailed shingles on top of Solid mode for extra premium look */}
-            {mode === 'solid' && renderShinglesSlope(roofDepth - gableThickness * 2, slopeLength)}
+            {mode === 'solid' && renderShinglesSlope(roofDepth, slopeLength)}
           </group>
         )}
       </group>
@@ -270,24 +325,24 @@ export default function RoofRenderer() {
   };
 
   if (type === 'flat') {
-    const posX = - (slopeLength / 2) * Math.cos(angleRad);
+    const halfFlatRoofWidth = (slopeLength / 2) * Math.cos(angleRad);
+    const posX = -halfFlatRoofWidth;
     const posY = topElevation + (width / 2 + wallThickness / 2) * Math.tan(angleRad) + (slopeLength / 2) * Math.sin(angleRad);
 
-    const halfFlatRoofWidth = (slopeLength / 2) * Math.cos(angleRad);
-    const rafterHeight = 0.14;
-    const Y_rafter_top_right = posY - halfFlatRoofWidth * Math.tan(angleRad) + (rafterHeight / 2) / Math.cos(angleRad);
-    const Y_rafter_top_left = posY + halfFlatRoofWidth * Math.tan(angleRad) + (rafterHeight / 2) / Math.cos(angleRad);
+    // Exact world Y of the top of the roof sheathing at both plumb-cut eave ends
+    const yTopLeft = posY + roofLayerHeight / Math.cos(angleRad);
+    const yTopRight = posY - slopeLength * Math.sin(angleRad) + roofLayerHeight / Math.cos(angleRad);
 
     return (
       <group onClick={(e) => { e.stopPropagation(); selectObject('roof', 'roof'); }}>
-        {renderSlopeAssembly(posX, posY, [0, 0, -angleRad])}
+        {renderSlopeAssembly(posX, posY, [0, 0, -angleRad], true)}
 
         {/* Eaves Fascia Boards (Vertical Cladding) in sheathing mode */}
         {mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none' && (
           <>
             {/* Low End (Right) Fascia */}
             <mesh
-              position={[halfFlatRoofWidth + roofCovers.fasciaThickness / 2, Y_rafter_top_right - roofCovers.fasciaHeight / 2, 0]}
+              position={[halfFlatRoofWidth + roofCovers.fasciaThickness / 2, yTopRight - roofCovers.fasciaHeight / 2, 0]}
               rotation={[0, 0, 0]}
             >
               <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
@@ -296,7 +351,7 @@ export default function RoofRenderer() {
 
             {/* High End (Left) Fascia */}
             <mesh
-              position={[-halfFlatRoofWidth - roofCovers.fasciaThickness / 2, Y_rafter_top_left - roofCovers.fasciaHeight / 2, 0]}
+              position={[-halfFlatRoofWidth - roofCovers.fasciaThickness / 2, yTopLeft - roofCovers.fasciaHeight / 2, 0]}
               rotation={[0, 0, 0]}
             >
               <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
@@ -318,7 +373,11 @@ export default function RoofRenderer() {
       return shape;
     };
 
-    const Y_rafter_top_eave = topElevation - eaveOverhang * Math.tan(angleRad) + 0.14 / Math.cos(angleRad);
+    const yTopEave = topElevation - eaveOverhang * Math.tan(angleRad) + roofLayerHeight / Math.cos(angleRad);
+    const ridgeApexY =
+      topElevation +
+      halfGableWidth * Math.tan(angleRad) +
+      (roofLayerHeight + SHINGLE_THICKNESS * 1.4) / Math.cos(angleRad);
 
     return (
       <group
@@ -333,12 +392,15 @@ export default function RoofRenderer() {
         {/* Left slope assembly */}
         {renderSlopeAssembly(0, topElevation + halfGableWidth * Math.tan(angleRad), [0, Math.PI, -angleRad])}
 
+        {/* Ridge Cap covering the saddle roof ridge line in sheathing & solid modes */}
+        {(mode === 'sheathing' || mode === 'solid') && renderRidgeCap(roofDepth, ridgeApexY)}
+
         {/* Eaves Fascia Boards (Vertical Cladding) in sheathing mode */}
         {mode === 'sheathing' && roofCovers.fasciaMaterial !== 'none' && (
           <>
             {/* Right Eave Fascia */}
             <mesh
-              position={[halfRoofWidth + roofCovers.fasciaThickness / 2, Y_rafter_top_eave - roofCovers.fasciaHeight / 2, 0]}
+              position={[halfRoofWidth + roofCovers.fasciaThickness / 2, yTopEave - roofCovers.fasciaHeight / 2, 0]}
               rotation={[0, 0, 0]}
             >
               <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
@@ -347,7 +409,7 @@ export default function RoofRenderer() {
 
             {/* Left Eave Fascia */}
             <mesh
-              position={[-halfRoofWidth - roofCovers.fasciaThickness / 2, Y_rafter_top_eave - roofCovers.fasciaHeight / 2, 0]}
+              position={[-halfRoofWidth - roofCovers.fasciaThickness / 2, yTopEave - roofCovers.fasciaHeight / 2, 0]}
               rotation={[0, 0, 0]}
             >
               <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
