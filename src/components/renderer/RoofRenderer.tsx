@@ -309,7 +309,7 @@ export default function RoofRenderer() {
     ? roofCovers.fasciaThickness + 0.002
     : 0;
 
-  // Helper: Renders sloped gable/rake L-flashing with visible overlap joints along both Z ends of a slope
+  // Helper: Renders sloped gable/rake 90°-rotated "T" water-stop flashing with visible overlap joints along both Z ends of a slope
   const renderGableFlashing = (slopeL: number, isFlat = false) => {
     if (roofCovers.flashingMaterial === 'none') return null;
     if (mode !== 'sheathing' && mode !== 'solid') return null;
@@ -319,6 +319,9 @@ export default function RoofRenderer() {
     const widthVal = Math.max(0.05, roofCovers.flashingWidth);
     const deckLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
     const dropLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    // Raised water-stop lip above the roof deck (completes the 90°-rotated "T" profile so water stays on the roof)
+    const upstandH = Math.min(0.05, Math.max(0.025, widthVal * 0.28));
+    const totalBarH = dropLeg + upstandH;
     const ridgeInset = isFlat ? 0 : 0.002;
     const runLen = Math.max(0.05, slopeL - ridgeInset);
     const shingleTopH = roofLayerHeight + SHINGLE_THICKNESS + (mode === 'sheathing' ? 0.006 : 0.004);
@@ -337,19 +340,19 @@ export default function RoofRenderer() {
             const zOuterFace = signZ * (roofDepth / 2 + 0.004 + step);
             const zDeckCenter = signZ * (roofDepth / 2 + 0.004 + step + flashingT - deckLeg / 2);
 
-            const apronShape = createSlopeShape(segLen, dropLeg);
+            const apronShape = createSlopeShape(segLen, totalBarH);
             const yApron = yTop + flashingT - dropLeg;
             const xApron = ridgeInset + seg.start - yApron * Math.tan(angleRad);
             const zApronMin = signZ > 0 ? zOuterFace : zOuterFace - flashingT;
 
             return (
               <group key={`gable-flash-${signZ}-${seg.index}`}>
-                {/* Top flange resting along roof edge */}
+                {/* Inward deck stem of the 90°-rotated "T" resting along the roof edge */}
                 <mesh position={[xDeckCenter, yTop + flashingT / 2, zDeckCenter]} castShadow receiveShadow>
                   <boxGeometry args={[segLen, flashingT, deckLeg]} />
                   <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
                 </mesh>
-                {/* Plumb-cut vertical-to-slope outer apron */}
+                {/* Plumb-cut outer vertical bar: downward apron + raised water-stop upstand lip */}
                 <mesh position={[xApron, yApron, zApronMin]} castShadow receiveShadow>
                   <extrudeGeometry args={[apronShape, { depth: flashingT, bevelEnabled: false }]} />
                   <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
@@ -362,7 +365,7 @@ export default function RoofRenderer() {
     );
   };
 
-  // Helper: Renders horizontal eave drip-edge (or high-edge cap) flashing in world space with overlap joints
+  // Helper: Renders horizontal eave "L" drip-edge (over gutters) or flat-roof high-edge 90°-rotated "T" water-stop flashing
   const renderEaveFlashing = (
     keyPrefix: string,
     signX: -1 | 1,
@@ -378,6 +381,12 @@ export default function RoofRenderer() {
     const widthVal = Math.max(0.05, roofCovers.flashingWidth);
     const deckLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
     const dropLeg = Math.min(0.11, Math.max(0.045, widthVal * 0.55));
+    // Raised water-stop lip only on the high/top side of flat roofs (90°-rotated "T"); eaves over gutters stay "L"
+    const upstandH = Math.min(0.05, Math.max(0.025, widthVal * 0.28));
+    const upstandVert = slopeDownTowardSignX ? 0 : (flashingT + upstandH) / Math.cos(angleRad);
+    const verticalBarH = dropLeg + upstandVert;
+    const verticalBarCenterY = (upstandVert - dropLeg) / 2;
+
     const runLen = roofDepth + 0.012;
     const segments = computeOverlappedSegments(runLen, roofCovers.flashingPieceLength, roofCovers.flashingOverlap);
     const baseOuterX = signX * (eaveHalfWidth + fasciaOutOffset + 0.003);
@@ -397,12 +406,12 @@ export default function RoofRenderer() {
 
           return (
             <group key={`${keyPrefix}-eave-flash-${seg.index}`} position={[outerX, yTop, zCenter]}>
-              {/* Vertical drip apron covering top of fascia */}
-              <mesh position={[signX * (flashingT / 2), -dropLeg / 2, 0]} castShadow receiveShadow>
-                <boxGeometry args={[flashingT, dropLeg, segLen]} />
+              {/* Vertical outer bar ("L" downward apron over gutters; 90°-rotated "T" with upstand on flat-roof top edge) */}
+              <mesh position={[signX * (flashingT / 2), verticalBarCenterY, 0]} castShadow receiveShadow>
+                <boxGeometry args={[flashingT, verticalBarH, segLen]} />
                 <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
               </mesh>
-              {/* Outward bottom drip kick (channels water cleanly into gutter) */}
+              {/* Outward bottom drip kick on "L" eave flashing (channels water cleanly into gutter) */}
               {slopeDownTowardSignX && (
                 <mesh
                   position={[signX * (flashingT + 0.007), -dropLeg - 0.005, 0]}
@@ -413,7 +422,7 @@ export default function RoofRenderer() {
                   <meshStandardMaterial color={metal.color} metalness={metal.metalness} roughness={metal.roughness} />
                 </mesh>
               )}
-              {/* Top roof-edge flange extending inward along slope */}
+              {/* Inward roof-edge flange extending along slope */}
               <group rotation={[0, 0, deckTiltZ]}>
                 <mesh position={[-signX * (deckLeg / 2), flashingT / 2, 0]} castShadow receiveShadow>
                   <boxGeometry args={[deckLeg, flashingT, segLen]} />

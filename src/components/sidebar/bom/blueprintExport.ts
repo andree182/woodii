@@ -139,7 +139,7 @@ function generateHTMLTableForCovers(state: ProjectState): string {
           <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">Roof Flashing (Eaves &amp; Gable)</td>
           <td style="padding: 8px; border: 1px solid #ddd;">${getFlashingMaterialLabel(flashing.material)} (${(flashing.width * 1000).toFixed(0)}mm strip, ${(flashing.overlap * 1000).toFixed(0)}mm overlap)</td>
           <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${flashing.totalNetMeters.toFixed(1)} m net<br/><span style="font-size: 10px; color: #666;">+${flashing.totalOverlapMeters.toFixed(2)}m lap (${flashing.overlapJoints} joints)</span></td>
-          <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${flashing.totalPieces} pcs (${flashing.pieceLength.toFixed(1)}m)<br/><span style="font-size: 10px; font-weight: normal; color: #666;">${flashing.eavePieces} eave + ${flashing.gablePieces} gable</span></td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${flashing.totalPieces} pcs (${flashing.pieceLength.toFixed(1)}m)<br/><span style="font-size: 10px; font-weight: normal; color: #666;">${flashing.eavePieces} L-eave + ${flashing.gablePieces} T-side/top</span></td>
         </tr>
         ` : ''}
         ${gutters.material !== 'none' ? `

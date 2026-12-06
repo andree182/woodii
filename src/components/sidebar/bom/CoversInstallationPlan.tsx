@@ -166,8 +166,8 @@ export default function CoversInstallationPlan() {
                 {flashing.material !== 'none' && (
                   <div>
                     • Metal Roof Flashing ({getFlashingMaterialLabel(flashing.material)}, {(flashing.width * 1000).toFixed(0)}mm strip, {(flashing.overlap * 1000).toFixed(0)}mm lap):{' '}
-                    Install <strong style={{ color: '#fff' }}>{flashing.eavePieces} pcs</strong> along eaves ({flashing.eaveNetMeters.toFixed(1)}m net) and{' '}
-                    <strong style={{ color: '#fff' }}>{flashing.gablePieces} pcs</strong> along gable/rake edges ({flashing.gableNetMeters.toFixed(1)}m net) — total{' '}
+                    Install <strong style={{ color: '#fff' }}>{flashing.eavePieces} pcs L-profile</strong> drip-edge along eaves/gutters ({flashing.eaveNetMeters.toFixed(1)}m net) and{' '}
+                    <strong style={{ color: '#fff' }}>{flashing.gablePieces} pcs T-profile</strong> water-stop along gable sides{state.roof.type === 'flat' ? ' & high edge' : ''} ({flashing.gableNetMeters.toFixed(1)}m net) — total{' '}
                     <strong style={{ color: '#fff' }}>{flashing.totalPieces} pcs × {flashing.pieceLength.toFixed(1)}m</strong> ({flashing.totalPurchasedMeters.toFixed(1)}m).
                   </div>
                 )}
