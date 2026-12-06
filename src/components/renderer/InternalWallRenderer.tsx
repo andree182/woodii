@@ -6,6 +6,7 @@ import { useThree } from '@react-three/fiber';
 import { getMaterialProps } from './materialProps';
 import { OpeningDragGuides } from './WallRenderer';
 import {
+  Rect2D,
   RoofHalfPlane,
   clampSubObjectVertical,
   clipRectToRoofPlanes,
@@ -16,6 +17,7 @@ import {
   getJoistHeightAboveFloor,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
+  subtractOpeningsFromRect,
 } from '../../utils/wallGeometry';
 import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
 
@@ -145,49 +147,41 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
     ];
   };
 
-  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
-    const poly = clipRectToRoofPlanes(xStart, xEnd, yStart, yStart + yHeight, getRoofPlanes());
-    if (!poly) return null;
+  const openingRects: Rect2D[] = wall.subObjects.map((obj) => {
+    const localH = getWallHeightAt(obj.position);
+    const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
+      obj,
+      localH,
+      wall.timberSize.thickness,
+      topPlateCount
+    );
+    return {
+      xStart: obj.position - obj.width / 2,
+      xEnd: obj.position + obj.width / 2,
+      yStart: clampedElevation,
+      yEnd: clampedElevation + clampedH,
+    };
+  });
 
-    const shape = new Shape();
-    shape.moveTo(poly[0][0], poly[0][1]);
-    for (let i = 1; i < poly.length; i++) {
-      shape.lineTo(poly[i][0], poly[i][1]);
-    }
-    shape.closePath();
-
-    wall.subObjects.forEach((obj) => {
-      const localH = getWallHeightAt(obj.position);
-      const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
-        obj,
-        localH,
-        wall.timberSize.thickness,
-        topPlateCount
-      );
-
-      const objLeft = obj.position - obj.width / 2;
-      const objRight = obj.position + obj.width / 2;
-      const objBottom = clampedElevation;
-      const objTop = clampedElevation + clampedH;
-
-      const intersectLeft = Math.max(xStart, objLeft);
-      const intersectRight = Math.min(xEnd, objRight);
-      const intersectBottom = Math.max(yStart, objBottom);
-      const minRoofOverHole = Math.min(getWallHeightAt(intersectLeft), getWallHeightAt(intersectRight));
-      const intersectTop = Math.min(yStart + yHeight, objTop, minRoofOverHole - 1e-3);
-
-      if (intersectRight > intersectLeft && intersectTop > intersectBottom) {
-        const holePath = new Path();
-        holePath.moveTo(intersectLeft, intersectBottom);
-        holePath.lineTo(intersectLeft, intersectTop);
-        holePath.lineTo(intersectRight, intersectTop);
-        holePath.lineTo(intersectRight, intersectBottom);
-        holePath.closePath();
-        shape.holes.push(holePath);
+  const createPanelShapes = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
+    const planes = getRoofPlanes();
+    const subRects = subtractOpeningsFromRect(
+      { xStart, xEnd, yStart, yEnd: yStart + yHeight },
+      openingRects
+    );
+    const shapes: Shape[] = [];
+    for (const rect of subRects) {
+      const poly = clipRectToRoofPlanes(rect.xStart, rect.xEnd, rect.yStart, rect.yEnd, planes);
+      if (!poly) continue;
+      const shape = new Shape();
+      shape.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) {
+        shape.lineTo(poly[i][0], poly[i][1]);
       }
-    });
-
-    return shape;
+      shape.closePath();
+      shapes.push(shape);
+    }
+    return shapes;
   };
 
   return (
@@ -244,13 +238,12 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               const xEnd = Math.min(length, px + sheetW);
 
               if (xEnd - xStart > 0.02) {
-                const shape = createPanelShape(xStart, xEnd, py, ph);
-                if (shape) {
-                  // Offset lining panels slightly away from coplanar timber framing to prevent Z-fighting
-                  const zNudge = layer.suffix === 'left' ? -0.0015 : 0.0015;
+                const shapes = createPanelShapes(xStart, xEnd, py, ph);
+                const zNudge = layer.suffix === 'left' ? -0.0015 : 0.0015;
+                shapes.forEach((shape, subIdx) => {
                   panels.push(
                     <mesh
-                      key={`${wallId}-${layer.suffix}-${r}-${panelIdx}`}
+                      key={`${wallId}-${layer.suffix}-${r}-${panelIdx}-${subIdx}`}
                       position={[0, 0, layer.zOffset + zNudge]}
                       castShadow
                       receiveShadow
@@ -269,7 +262,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                       />
                     </mesh>
                   );
-                }
+                });
               }
               px += sheetW + gap;
               panelIdx++;

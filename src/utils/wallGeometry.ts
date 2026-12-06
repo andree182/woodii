@@ -69,6 +69,91 @@ export interface RoofHalfPlane {
   intercept: number;
 }
 
+export interface Rect2D {
+  xStart: number;
+  xEnd: number;
+  yStart: number;
+  yEnd: number;
+}
+
+/**
+ * Subtracts rectangular opening cutouts (windows/doors) from a solid sheathing board/panel rectangle,
+ * returning clean disjoint solid sub-rectangles so Three.js ExtrudeGeometry never needs degenerate
+ * boundary-touching holes that triangulate across openings.
+ */
+export function subtractOpeningsFromRect(
+  panel: Rect2D,
+  openings: Rect2D[],
+  minSize = 1e-3
+): Rect2D[] {
+  const eps = 1e-5;
+  if (panel.xEnd - panel.xStart <= minSize || panel.yEnd - panel.yStart <= minSize) {
+    return [];
+  }
+
+  const relevant = openings.filter(
+    (o) =>
+      o.xEnd > panel.xStart + eps &&
+      o.xStart < panel.xEnd - eps &&
+      o.yEnd > panel.yStart + eps &&
+      o.yStart < panel.yEnd - eps
+  );
+  if (relevant.length === 0) {
+    return [panel];
+  }
+
+  const rawXs: number[] = [panel.xStart, panel.xEnd];
+  for (const o of relevant) {
+    const lx = Math.max(panel.xStart, o.xStart);
+    const rx = Math.min(panel.xEnd, o.xEnd);
+    rawXs.push(lx, rx);
+  }
+  rawXs.sort((a, b) => a - b);
+
+  const xs: number[] = [];
+  for (const x of rawXs) {
+    if (xs.length === 0 || x - xs[xs.length - 1] > eps) {
+      xs.push(x);
+    }
+  }
+
+  const result: Rect2D[] = [];
+  for (let i = 0; i < xs.length - 1; i++) {
+    const xa = xs[i];
+    const xb = xs[i + 1];
+    if (xb - xa <= minSize) continue;
+
+    let ySegments: [number, number][] = [[panel.yStart, panel.yEnd]];
+    for (const o of relevant) {
+      if (o.xStart <= xa + eps && o.xEnd >= xb - eps) {
+        const nextSegs: [number, number][] = [];
+        for (const [ya, yb] of ySegments) {
+          if (o.yEnd <= ya + eps || o.yStart >= yb - eps) {
+            nextSegs.push([ya, yb]);
+          } else {
+            if (o.yStart > ya + minSize) {
+              nextSegs.push([ya, Math.min(yb, o.yStart)]);
+            }
+            if (o.yEnd < yb - minSize) {
+              nextSegs.push([Math.max(ya, o.yEnd), yb]);
+            }
+          }
+        }
+        ySegments = nextSegs;
+        if (ySegments.length === 0) break;
+      }
+    }
+
+    for (const [ya, yb] of ySegments) {
+      if (yb - ya > minSize) {
+        result.push({ xStart: xa, xEnd: xb, yStart: ya, yEnd: yb });
+      }
+    }
+  }
+
+  return result;
+}
+
 /**
  * Clips an axis-aligned rectangle [xStart, xEnd] x [yStart, yEnd] against one or more
  * linear roof half-planes (y <= slope * x + intercept) using Sutherland-Hodgman clipping.

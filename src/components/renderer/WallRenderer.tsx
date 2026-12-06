@@ -5,6 +5,7 @@ import { FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
+  Rect2D,
   RoofHalfPlane,
   clampSubObjectVertical,
   clipRectToRoofPlanes,
@@ -14,6 +15,7 @@ import {
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
   isRoofFloorEnabled,
+  subtractOpeningsFromRect,
 } from '../../utils/wallGeometry';
 import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
 
@@ -167,50 +169,38 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
     return [{ slope: 0, intercept: bounds.wallBaseHeight }];
   };
 
-  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number, isOuterCladding = false) => {
+  const openingRects: Rect2D[] = wall.subObjects.map((obj) => {
+    const defaultElevation = obj.type === 'window' ? 0.9 : 0;
+    const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
+    const localWallHeightAtObj = getLocalWallHeightAt(obj.position);
+    const clampedElevation = Math.max(0, Math.min(Math.max(0, localWallHeightAtObj - obj.height), currentElevation));
+    return {
+      xStart: obj.position - obj.width / 2,
+      xEnd: obj.position + obj.width / 2,
+      yStart: clampedElevation,
+      yEnd: clampedElevation + obj.height,
+    };
+  });
+
+  const createPanelShapes = (xStart: number, xEnd: number, yStart: number, yHeight: number, isOuterCladding = false) => {
     const planes = getSurfaceRoofPlanes(isOuterCladding);
-    const poly = clipRectToRoofPlanes(xStart, xEnd, yStart, yStart + yHeight, planes);
-    if (!poly) return null;
-
-    const shape = new Shape();
-    shape.moveTo(poly[0][0], poly[0][1]);
-    for (let i = 1; i < poly.length; i++) {
-      shape.lineTo(poly[i][0], poly[i][1]);
-    }
-    shape.closePath();
-
-    wall.subObjects.forEach((obj) => {
-      const defaultElevation = obj.type === 'window' ? 0.9 : 0;
-      const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
-      const localWallHeightAtObj = getLocalWallHeightAt(obj.position);
-      const clampedElevation = Math.max(0, Math.min(Math.max(0, localWallHeightAtObj - obj.height), currentElevation));
-
-      const objLeft = obj.position - obj.width / 2;
-      const objRight = obj.position + obj.width / 2;
-      const objBottom = clampedElevation;
-      const objTop = clampedElevation + obj.height;
-
-      const intersectLeft = Math.max(xStart, objLeft);
-      const intersectRight = Math.min(xEnd, objRight);
-      const intersectBottom = Math.max(yStart, objBottom);
-      const minRoofOverHole = Math.min(
-        getSurfaceHeightAt(intersectLeft, isOuterCladding),
-        getSurfaceHeightAt(intersectRight, isOuterCladding)
-      );
-      const intersectTop = Math.min(yStart + yHeight, objTop, minRoofOverHole - 1e-3);
-
-      if (intersectRight > intersectLeft && intersectTop > intersectBottom) {
-        const holePath = new Path();
-        holePath.moveTo(intersectLeft, intersectBottom);
-        holePath.lineTo(intersectLeft, intersectTop);
-        holePath.lineTo(intersectRight, intersectTop);
-        holePath.lineTo(intersectRight, intersectBottom);
-        holePath.closePath();
-        shape.holes.push(holePath);
+    const subRects = subtractOpeningsFromRect(
+      { xStart, xEnd, yStart, yEnd: yStart + yHeight },
+      openingRects
+    );
+    const shapes: Shape[] = [];
+    for (const rect of subRects) {
+      const poly = clipRectToRoofPlanes(rect.xStart, rect.xEnd, rect.yStart, rect.yEnd, planes);
+      if (!poly) continue;
+      const shape = new Shape();
+      shape.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) {
+        shape.lineTo(poly[i][0], poly[i][1]);
       }
-    });
-
-    return shape;
+      shape.closePath();
+      shapes.push(shape);
+    }
+    return shapes;
   };
 
   const wallCenterX = (startX + endX) / 2;
@@ -290,13 +280,12 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               const xEnd = Math.min(xMax, px + sheetW);
 
               if (xEnd - xStart > 0.02) {
-                const shape = createPanelShape(xStart, xEnd, py, ph, isOuterCladding);
-                if (shape) {
-                  // Offset sheathing panels slightly away from coplanar timber framing to prevent Z-fighting
-                  const zNudge = layer.suffix === 'outer' ? 0.0015 : -0.0015;
+                const shapes = createPanelShapes(xStart, xEnd, py, ph, isOuterCladding);
+                const zNudge = layer.suffix === 'outer' ? 0.0015 : -0.0015;
+                shapes.forEach((shape, subIdx) => {
                   panels.push(
                     <mesh
-                      key={`${wallId}-${layer.suffix}-${r}-${panelIdx}`}
+                      key={`${wallId}-${layer.suffix}-${r}-${panelIdx}-${subIdx}`}
                       position={[0, 0, layer.zOffset + zNudge]}
                       castShadow
                       receiveShadow
@@ -315,7 +304,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
                       />
                     </mesh>
                   );
-                }
+                });
               }
               px += sheetW + gap;
               panelIdx++;

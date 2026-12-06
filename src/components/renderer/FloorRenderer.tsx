@@ -12,7 +12,6 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
   const uiState = useProjectStore((state) => state.uiState);
-  const foundation = useProjectStore((state) => state.foundation);
 
   const { width, depth } = dimensions;
   const floorY = getFloorBaseElevation(floors, floor.level, dimensions, structuralConfig);
@@ -50,7 +49,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
 
   return (
     <group>
-      {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && !(floor.level === 0 && foundation.type === 'screws') && (
+      {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && (
         <mesh
           position={[0, floorY - joistHeight, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
