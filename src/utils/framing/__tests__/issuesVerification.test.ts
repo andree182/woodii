@@ -264,4 +264,126 @@ describe('Issues Verification Suite', () => {
     expect(noneBom.insulation.zones.length).toBe(0);
     expect(noneBom.totals.insulationSheets).toBe(0);
   });
+
+  it('generates gable overhang ladder blocking and eave blocking flush between rafters for both saddle and flat roofs', () => {
+    for (const roofType of ['saddle', 'flat'] as const) {
+      const state = makeState();
+      state.roof = { ...state.roof, type: roofType, inclination: 20, overhang: 0.3, gableOverhang: 0.4 };
+      const members = generateRoof(state);
+
+      const overhangBlocks = members.filter((m) => m.id.includes('roof-blocking-overhang'));
+      const eaveBlocks = members.filter((m) => m.id.includes('roof-blocking-eave'));
+
+      expect(overhangBlocks.length).toBeGreaterThan(3);
+      expect(eaveBlocks.length).toBeGreaterThan(2);
+
+      // Verify front overhang block fits strictly between frontWallZ (+1.5) and frontFlyZ without overlap
+      const frontBlock = overhangBlocks.find((m) => m.id.includes('-front-'))!;
+      expect(frontBlock).toBeDefined();
+      const frontWallZ = state.dimensions.depth / 2;
+      const gableT = state.roofCovers.gableThickness;
+      const frontFlyZ = frontWallZ + 0.4 - gableT - 0.02;
+      expect(frontBlock.position[2] - frontBlock.size[2] / 2).toBeCloseTo(frontWallZ + 0.02, 4);
+      expect(frontBlock.position[2] + frontBlock.size[2] / 2).toBeCloseTo(frontFlyZ - 0.02, 4);
+    }
+  });
+
+  it('supports saddle roof attic and sturdy_attic framing styles with empty middle room and non-protruding diagonals', () => {
+    const base = makeState();
+    base.roof = {
+      ...base.roof,
+      type: 'saddle',
+      inclination: 35,
+      collarTieHeight: 0.9,
+      saddleStyle: 'attic',
+      atticWidthRatio: 0.5,
+    };
+
+    const atticMembers = generateRoof(base);
+    const atticStuds = atticMembers.filter((m) => m.id.includes('roof-attic-stud'));
+    const atticCollar = atticMembers.filter((m) => m.id.includes('roof-collar-tie'));
+    const atticDiags = atticMembers.filter((m) => m.id.includes('roof-attic-diag'));
+    expect(atticStuds.length).toBeGreaterThan(0);
+    expect(atticStuds.length % 2).toBe(0);
+    expect(atticCollar.length).toBeGreaterThan(0);
+    expect(atticDiags.length).toBe(0);
+
+    // Sturdy attic adds diagonal supports in the outer side triangles (outside the attic room)
+    const sturdy = makeState();
+    sturdy.roof = { ...base.roof, saddleStyle: 'sturdy_attic' };
+    const sturdyMembers = generateRoof(sturdy);
+    const sturdyDiags = sturdyMembers.filter((m) => m.id.includes('roof-attic-diag'));
+    expect(sturdyDiags.length).toBe(atticStuds.length);
+
+    const halfGableW = sturdy.dimensions.width / 2 + 0.15 / 2;
+    const angleRad = (35 * Math.PI) / 180;
+    const topElev = sturdy.dimensions.heightPerFloor;
+    const atticHalfW = halfGableW * 0.5;
+
+    for (const d of sturdyDiags) {
+      // Must stay outside the empty rectangular attic room [-atticHalfW, +atticHalfW]
+      expect(Math.abs(d.position[0])).toBeGreaterThan(atticHalfW);
+      // Verify all 4 corners stay above topElevation and strictly below rafter top plane
+      const c = Math.cos(d.rotation[2]);
+      const s = Math.sin(d.rotation[2]);
+      for (const lx of [-d.size[0] / 2, d.size[0] / 2]) {
+        for (const ly of [-d.size[1] / 2, d.size[1] / 2]) {
+          const wx = d.position[0] + lx * c - ly * s;
+          const wy = d.position[1] + lx * s + ly * c;
+          const roofTop = topElev + (halfGableW - Math.abs(wx)) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+          if (wy < topElev - 0.002) {
+            throw new Error(`Sturdy attic diagonal ${d.id} drops below attic floor: ${wy} < ${topElev}`);
+          }
+          if (wy > roofTop + 0.002) {
+            throw new Error(`Sturdy attic diagonal ${d.id} protrudes through roof: ${wy} > ${roofTop}`);
+          }
+        }
+      }
+    }
+  });
+
+  it('supports flat roof empty and monopitch truss styles with opposite-slope diagonals between consecutive studs', () => {
+    const emptyState = makeState();
+    emptyState.roof = { ...emptyState.roof, type: 'flat', inclination: 12, flatStyle: 'empty' };
+    const emptyMembers = generateRoof(emptyState);
+    expect(emptyMembers.filter((m) => m.id.includes('monopitch')).length).toBe(0);
+
+    const monoState = makeState();
+    monoState.roof = { ...monoState.roof, type: 'flat', inclination: 12, flatStyle: 'monopitch', monopitchStudCount: 4 };
+    const monoMembers = generateRoof(monoState);
+
+    const studs = monoMembers.filter((m) => m.id.includes('roof-monopitch-stud'));
+    const diags = monoMembers.filter((m) => m.id.includes('roof-monopitch-diag'));
+    expect(studs.length).toBeGreaterThan(0);
+    expect(diags.length).toBeGreaterThan(0);
+
+    // Group by internal rafter index: each internal rafter has 4 studs and 3 diagonals (1 between each pair)
+    const firstStudId = studs[0].id;
+    const rafterIdx = firstStudId.split('-')[3];
+    const studsOnOne = studs.filter((m) => m.id.startsWith(`roof-monopitch-stud-${rafterIdx}-`));
+    const diagsOnOne = diags.filter((m) => m.id.startsWith(`roof-monopitch-diag-${rafterIdx}-`));
+    expect(studsOnOne.length).toBe(4);
+    expect(diagsOnOne.length).toBe(3);
+
+    const halfGableW = monoState.dimensions.width / 2 + 0.15 / 2;
+    const angleRad = (12 * Math.PI) / 180;
+    const topElev = monoState.dimensions.heightPerFloor;
+
+    // Flat roof slopes DOWN left-to-right (-angleRad); monopitch diagonals must slope UP left-to-right (+angle > 0)
+    for (const d of diagsOnOne) {
+      expect(d.rotation[2]).toBeGreaterThan(0);
+      const c = Math.cos(d.rotation[2]);
+      const s = Math.sin(d.rotation[2]);
+      for (const lx of [-d.size[0] / 2, d.size[0] / 2]) {
+        for (const ly of [-d.size[1] / 2, d.size[1] / 2]) {
+          const wx = d.position[0] + lx * c - ly * s;
+          const wy = d.position[1] + lx * s + ly * c;
+          const roofTop = topElev + (halfGableW - wx) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+          if (wy < topElev - 0.002 || wy > roofTop + 0.002) {
+            throw new Error(`Monopitch diagonal ${d.id} out of bounds: wy=${wy} vs [${topElev}, ${roofTop}]`);
+          }
+        }
+      }
+    }
+  });
 });

@@ -1,13 +1,103 @@
 import { ProjectState, RoofConfig } from '../../types';
 import { FramingMember } from '../framingEngine';
+import { getTotalBuildingWallHeight, isRoofFloorEnabled } from '../wallGeometry';
 
 export const RAFTER_THICKNESS = 0.04;
 export const RAFTER_HEIGHT = 0.14; // 2x6 rafters
 export const COLLAR_TIE_HEIGHT = 0.09;
 export const DEFAULT_COLLAR_TIE_HEIGHT = 0.6;
+export const DEFAULT_ATTIC_WIDTH_RATIO = 0.5;
+export const DEFAULT_MONOPITCH_STUD_COUNT = 3;
+export const ATTIC_WEB_WIDTH = 0.09;
+export const MONOPITCH_WEB_WIDTH = 0.07;
 
 export function getGableOverhang(roof: Pick<RoofConfig, 'overhang' | 'gableOverhang'>): number {
   return roof.gableOverhang !== undefined ? roof.gableOverhang : roof.overhang;
+}
+
+/**
+ * Helper to emit a diagonal truss web brace between two points (ax, ay) and (bx, by)
+ * trimmed along its axis so its rectangular corners stay strictly within [minY, maxYAtX(x)]
+ * and horizontally inside [minX, maxX].
+ */
+function buildFittedDiagonal(
+  id: string,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  z: number,
+  webWidth: number,
+  thickness: number,
+  minY: number,
+  maxYAtX: (x: number) => number,
+  minX?: number,
+  maxX?: number
+): FramingMember | null {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const rawLen = Math.hypot(dx, dy);
+  if (rawLen < 0.08) return null;
+
+  const ux = dx / rawLen;
+  const uy = dy / rawLen;
+  // Perpendicular unit vector
+  const nx = -uy;
+  const ny = ux;
+  const halfW = webWidth / 2;
+
+  // Binary-search / analytic trim on start (t0 >= 0) and end (t1 <= rawLen) so all 4 corners are valid
+  const isEndValid = (t: number): boolean => {
+    const cx = ax + ux * t;
+    const cy = ay + uy * t;
+    for (const s of [-1, 1]) {
+      const px = cx + s * halfW * nx;
+      const py = cy + s * halfW * ny;
+      if (py < minY - 1e-4) return false;
+      if (py > maxYAtX(px) + 1e-4) return false;
+      if (minX !== undefined && px < minX - 1e-4) return false;
+      if (maxX !== undefined && px > maxX + 1e-4) return false;
+    }
+    return true;
+  };
+
+  let tStart = 0;
+  if (!isEndValid(tStart)) {
+    let lo = 0;
+    let hi = rawLen * 0.45;
+    for (let iter = 0; iter < 16; iter++) {
+      const mid = (lo + hi) / 2;
+      if (isEndValid(mid)) hi = mid;
+      else lo = mid;
+    }
+    tStart = hi;
+  }
+
+  let tEnd = rawLen;
+  if (!isEndValid(tEnd)) {
+    let lo = rawLen * 0.55;
+    let hi = rawLen;
+    for (let iter = 0; iter < 16; iter++) {
+      const mid = (lo + hi) / 2;
+      if (isEndValid(mid)) lo = mid;
+      else hi = mid;
+    }
+    tEnd = lo;
+  }
+
+  const finalLen = tEnd - tStart;
+  if (finalLen < 0.08 || !isEndValid(tStart) || !isEndValid(tEnd)) return null;
+
+  const tMid = (tStart + tEnd) / 2;
+  const angle = Math.atan2(dy, dx);
+
+  return {
+    id,
+    type: 'joist',
+    position: [ax + ux * tMid, ay + uy * tMid, z],
+    rotation: [0, 0, angle],
+    size: [finalLen, webWidth, thickness],
+  };
 }
 
 export interface CollarTieSpec {
@@ -140,16 +230,19 @@ export function computeShingleRows(
 
 export function generateRoof(state: ProjectState): FramingMember[] {
   const members: FramingMember[] = [];
-  const { width, depth, heightPerFloor } = state.dimensions;
-  const totalFloors = state.floors.length;
+  const { width, depth } = state.dimensions;
   const lumberThickness = RAFTER_THICKNESS;
 
-  const topElevation = totalFloors * heightPerFloor;
+  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions);
   const { overhang: eaveOverhang, inclination, type } = state.roof;
   const gableOverhang = getGableOverhang(state.roof);
+  const hasRoofFloor = isRoofFloorEnabled(state.roof);
   const angleRad = (inclination * Math.PI) / 180;
+  const tanA = Math.tan(angleRad);
+  const cosA = Math.cos(angleRad);
 
   const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const halfGableWidth = width / 2 + wallThickness * 0.5;
   const roofCovers = state.roofCovers || { gableMaterial: 'none', gableThickness: 0.02 };
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;
 
@@ -194,9 +287,34 @@ export function generateRoof(state: ProjectState): FramingMember[] {
     rafterZs.push(frontFlyZ);
   }
 
+  const mainRafterZs = [backWallZ, ...internalZs, frontWallZ];
+
+  // Helper to emit gable overhang lookout blocking bays (between gable wall rafter and fly rafter)
+  const overhangBays: { key: string; centerZ: number; lenZ: number }[] = [];
+  if (gableOverhang > 0.01) {
+    const backLen = (backWallZ - rafterThickness / 2) - (backFlyZ + rafterThickness / 2);
+    if (backLen > 0.015) {
+      overhangBays.push({
+        key: 'back',
+        centerZ: (backFlyZ + rafterThickness / 2 + backWallZ - rafterThickness / 2) / 2,
+        lenZ: backLen,
+      });
+    }
+    const frontLen = (frontFlyZ - rafterThickness / 2) - (frontWallZ + rafterThickness / 2);
+    if (frontLen > 0.015) {
+      overhangBays.push({
+        key: 'front',
+        centerZ: (frontWallZ + rafterThickness / 2 + frontFlyZ - rafterThickness / 2) / 2,
+        lenZ: frontLen,
+      });
+    }
+  }
+
   if (type === 'flat') {
-    // Flat roof joists/rafters sloping along inclination
-    const rafterLength = (width + wallThickness) / Math.cos(angleRad) + eaveOverhang * 2;
+    // Flat roof joists/rafters sloping along inclination (high at -X left, low at +X right)
+    const rafterLength = (width + wallThickness) / cosA + eaveOverhang * 2;
+    const halfFlatRoofW = (rafterLength / 2) * cosA;
+    const flatStyle = state.roof.flatStyle ?? 'empty';
 
     rafterZs.forEach((rz, idx) => {
       members.push({
@@ -204,23 +322,131 @@ export function generateRoof(state: ProjectState): FramingMember[] {
         type: 'rafter',
         position: [
           0,
-          topElevation + (width / 2 + wallThickness / 2) * Math.tan(angleRad) + (rafterHeight / 2) / Math.cos(angleRad),
+          topElevation + halfGableWidth * tanA + (rafterHeight / 2) / cosA,
           rz,
         ],
         rotation: [0, 0, -angleRad],
         size: [rafterLength, rafterHeight, rafterThickness],
       });
+
+      // Monopitch truss web (vertical studs + opposite-slope diagonals between consecutive studs)
+      const isInternal = rz > backWallZ && rz < frontWallZ;
+      if (isInternal && flatStyle === 'monopitch' && angleRad > 0.005) {
+        const webZ = rz + rafterThickness;
+        const webW = MONOPITCH_WEB_WIDTH;
+        const studCount = Math.max(
+          1,
+          Math.min(8, Math.round(state.roof.monopitchStudCount ?? DEFAULT_MONOPITCH_STUD_COUNT))
+        );
+
+        let studBaseY = topElevation;
+        if (!hasRoofFloor) {
+          // Include bottom chord tie beam so monopitch truss never floats when attic floor is disabled
+          const chordSpan = Math.max(0.2, halfGableWidth * 2 - 0.1);
+          members.push({
+            id: `roof-monopitch-chord-${idx}`,
+            type: 'joist',
+            position: [0, topElevation + webW / 2, webZ],
+            rotation: [0, 0, 0],
+            size: [chordSpan, webW, rafterThickness],
+          });
+          studBaseY = topElevation + webW;
+        }
+
+        const yRafterBotAt = (x: number) => topElevation + (halfGableWidth - x) * tanA;
+        const yRafterTopAt = (x: number) => yRafterBotAt(x) + rafterHeight / cosA;
+
+        const studs: { x: number; topY: number }[] = [];
+        for (let k = 0; k < studCount; k++) {
+          const sx = -halfGableWidth + ((k + 1) / (studCount + 1)) * (halfGableWidth * 2);
+          const rafterTopRight = yRafterTopAt(sx + webW / 2);
+          const studTopY = Math.min(rafterTopRight - 0.01, yRafterBotAt(sx) + (rafterHeight * 0.4) / cosA);
+          const studH = studTopY - studBaseY;
+          if (studH > 0.04) {
+            members.push({
+              id: `roof-monopitch-stud-${idx}-${k}`,
+              type: 'stud',
+              position: [sx, studBaseY + studH / 2, webZ],
+              rotation: [0, 0, 0],
+              size: [webW, studH, rafterThickness],
+            });
+            studs.push({ x: sx, topY: studTopY });
+          }
+        }
+
+        // One diagonal between each two consecutive studs: opposite slope to roof (bottom of left stud -> top of right stud)
+        for (let k = 0; k < studs.length - 1; k++) {
+          const leftS = studs[k];
+          const rightS = studs[k + 1];
+          const ax = leftS.x + webW / 2;
+          const ay = studBaseY;
+          const bx = rightS.x - webW / 2;
+          const by = Math.min(rightS.topY, yRafterBotAt(bx));
+          const diag = buildFittedDiagonal(
+            `roof-monopitch-diag-${idx}-${k}`,
+            ax,
+            ay,
+            bx,
+            by,
+            webZ,
+            webW,
+            rafterThickness,
+            studBaseY,
+            (x) => yRafterTopAt(x) - 0.01,
+            ax,
+            bx
+          );
+          if (diag) members.push(diag);
+        }
+      }
     });
+
+    // Gable overhang ladder lookouts (between wall rafter and fly rafter at front & back)
+    if (overhangBays.length > 0) {
+      const xMin = -halfFlatRoofW + 0.15;
+      const xMax = halfFlatRoofW - 0.15;
+      const lookoutCount = Math.max(2, Math.ceil((xMax - xMin) / 0.6) + 1);
+      overhangBays.forEach((bay) => {
+        for (let i = 0; i < lookoutCount; i++) {
+          const t = lookoutCount === 1 ? 0.5 : i / (lookoutCount - 1);
+          const lx = xMin + t * (xMax - xMin);
+          const ly = topElevation + (halfGableWidth - lx) * tanA + (rafterHeight / 2) / cosA;
+          members.push({
+            id: `roof-blocking-overhang-flat-${bay.key}-${i}`,
+            type: 'joist',
+            position: [lx, ly, bay.centerZ],
+            rotation: [0, 0, -angleRad],
+            size: [rafterThickness, rafterHeight, bay.lenZ],
+          });
+        }
+      });
+    }
+
+    // Wall-line eave rafter blocking between main rafters over left & right walls
+    for (let i = 0; i < mainRafterZs.length - 1; i++) {
+      const bayLen = (mainRafterZs[i + 1] - rafterThickness / 2) - (mainRafterZs[i] + rafterThickness / 2);
+      if (bayLen <= 0.015) continue;
+      const bayCenterZ = (mainRafterZs[i] + mainRafterZs[i + 1]) / 2;
+      for (const side of [{ key: 'left', x: -width / 2 }, { key: 'right', x: width / 2 }]) {
+        const ly = topElevation + (halfGableWidth - side.x) * tanA + (rafterHeight / 2) / cosA;
+        members.push({
+          id: `roof-blocking-eave-flat-${side.key}-${i}`,
+          type: 'joist',
+          position: [side.x, ly, bayCenterZ],
+          rotation: [0, 0, -angleRad],
+          size: [rafterThickness, rafterHeight, bayLen],
+        });
+      }
+    }
   } else {
     // Ridge beam along the Z center line (terminating inside gable boards)
     const ridgeLength = depth + gableOverhang * 2 - gableThickness * 2;
     const ridgeHeight = 0.18; // 2x8 ridge beam
-    const halfGableWidth = width / 2 + wallThickness * 0.5;
 
     members.push({
       id: `roof-ridge-beam`,
       type: 'ridge',
-      position: [0, topElevation + halfGableWidth * Math.tan(angleRad) + ridgeHeight / 2, 0],
+      position: [0, topElevation + halfGableWidth * tanA + ridgeHeight / 2, 0],
       rotation: [0, 0, 0],
       size: [lumberThickness, ridgeHeight, ridgeLength],
     });
@@ -228,7 +454,8 @@ export function generateRoof(state: ProjectState): FramingMember[] {
     const ridgeThickness = lumberThickness;
     const halfRoofWidth = halfGableWidth + eaveOverhang;
     const horizontalSpan = halfRoofWidth - ridgeThickness / 2;
-    const slopeLength = horizontalSpan / Math.cos(angleRad);
+    const slopeLength = horizontalSpan / cosA;
+    const saddleStyle = state.roof.saddleStyle ?? 'collar_tie';
 
     const collarSpec = computeCollarTieSpec(
       halfGableWidth,
@@ -238,10 +465,15 @@ export function generateRoof(state: ProjectState): FramingMember[] {
       ridgeThickness
     );
 
+    const atticRatio = Math.max(0.25, Math.min(0.75, state.roof.atticWidthRatio ?? DEFAULT_ATTIC_WIDTH_RATIO));
+    const atticStudX = Math.max(0.25, Math.min(halfGableWidth - 0.15, halfGableWidth * atticRatio));
+    const ySaddleRafterBotAt = (absX: number) => topElevation + (halfGableWidth - absX) * tanA;
+    const ySaddleRafterTopAt = (absX: number) => ySaddleRafterBotAt(absX) + rafterHeight / cosA;
+
     rafterZs.forEach((rz, idx) => {
       // Right slope rafters
       const rightX = ridgeThickness / 2 + horizontalSpan / 2;
-      const rightY = topElevation + (halfGableWidth - rightX) * Math.tan(angleRad) + (rafterHeight / 2) / Math.cos(angleRad);
+      const rightY = topElevation + (halfGableWidth - rightX) * tanA + (rafterHeight / 2) / cosA;
       members.push({
         id: `roof-rafter-saddle-right-${idx}`,
         type: 'rafter',
@@ -261,19 +493,154 @@ export function generateRoof(state: ProjectState): FramingMember[] {
         size: [slopeLength, rafterHeight, rafterThickness],
       });
 
-      // Collar ties on internal rafters only
+      // Internal rafter truss/tie framing
       const isInternal = rz > backWallZ && rz < frontWallZ;
-      if (isInternal && collarSpec) {
-        const collarY = topElevation + collarSpec.heightAbovePlate;
-        members.push({
-          id: `roof-collar-tie-${idx}`,
-          type: 'joist',
-          position: [0, collarY, rz + rafterThickness],
-          rotation: [0, 0, 0],
-          size: [collarSpec.collarWidth, COLLAR_TIE_HEIGHT, rafterThickness],
-        });
+      if (!isInternal) return;
+
+      const webZ = rz + rafterThickness;
+
+      if (saddleStyle === 'collar_tie') {
+        if (collarSpec) {
+          const collarY = topElevation + collarSpec.heightAbovePlate;
+          members.push({
+            id: `roof-collar-tie-${idx}`,
+            type: 'joist',
+            position: [0, collarY, webZ],
+            rotation: [0, 0, 0],
+            size: [collarSpec.collarWidth, COLLAR_TIE_HEIGHT, rafterThickness],
+          });
+        }
+      } else if (saddleStyle === 'attic' || saddleStyle === 'sturdy_attic') {
+        let studBaseY = topElevation;
+        if (!hasRoofFloor) {
+          // Self-contained attic truss bottom tie chord when no attic floor slab is present
+          const chordSpan = Math.max(0.2, halfGableWidth * 2 - 0.1);
+          members.push({
+            id: `roof-attic-chord-${idx}`,
+            type: 'joist',
+            position: [0, topElevation + ATTIC_WEB_WIDTH / 2, webZ],
+            rotation: [0, 0, 0],
+            size: [chordSpan, ATTIC_WEB_WIDTH, rafterThickness],
+          });
+          studBaseY = topElevation + ATTIC_WEB_WIDTH;
+        }
+
+        // Horizontal attic ceiling joist (collar tie) above the attic room
+        let ceilingBottomY = Infinity;
+        if (collarSpec) {
+          const collarY = topElevation + collarSpec.heightAbovePlate;
+          ceilingBottomY = collarY - COLLAR_TIE_HEIGHT / 2;
+          members.push({
+            id: `roof-collar-tie-${idx}`,
+            type: 'joist',
+            position: [0, collarY, webZ],
+            rotation: [0, 0, 0],
+            size: [collarSpec.collarWidth, COLLAR_TIE_HEIGHT, rafterThickness],
+          });
+        }
+
+        // Two symmetric vertical knee-wall studs forming the rectangular attic space in the middle
+        const xOuter = atticStudX + ATTIC_WEB_WIDTH / 2;
+        const maxStudTopByRafter = Math.min(
+          ySaddleRafterTopAt(xOuter) - 0.01,
+          ySaddleRafterBotAt(atticStudX) + (rafterHeight * 0.45) / cosA
+        );
+        const studTopY = Math.min(maxStudTopByRafter, ceilingBottomY);
+        const studH = studTopY - studBaseY;
+
+        if (studH > 0.05) {
+          for (const side of [{ key: 'left', sign: -1 }, { key: 'right', sign: 1 }]) {
+            members.push({
+              id: `roof-attic-stud-${side.key}-${idx}`,
+              type: 'stud',
+              position: [side.sign * atticStudX, studBaseY + studH / 2, webZ],
+              rotation: [0, 0, 0],
+              size: [ATTIC_WEB_WIDTH, studH, rafterThickness],
+            });
+
+            // Sturdy attic: diagonal support struts in the outer side triangles (keeping middle room empty!)
+            if (saddleStyle === 'sturdy_attic') {
+              const ax = side.sign * (atticStudX + ATTIC_WEB_WIDTH / 2);
+              const ay = studBaseY;
+              const xMid = (atticStudX + halfGableWidth) / 2;
+              const bx = side.sign * xMid;
+              const by = Math.min(
+                ySaddleRafterTopAt(xMid) - 0.015,
+                ySaddleRafterBotAt(xMid) + (rafterHeight * 0.35) / cosA
+              );
+              const minXBound = side.sign > 0 ? atticStudX + ATTIC_WEB_WIDTH / 2 : -halfGableWidth;
+              const maxXBound = side.sign > 0 ? halfGableWidth : -(atticStudX + ATTIC_WEB_WIDTH / 2);
+              const diag = buildFittedDiagonal(
+                `roof-attic-diag-${side.key}-${idx}`,
+                ax,
+                ay,
+                bx,
+                by,
+                webZ,
+                ATTIC_WEB_WIDTH,
+                rafterThickness,
+                studBaseY,
+                (x) => ySaddleRafterTopAt(Math.abs(x)) - 0.01,
+                minXBound,
+                maxXBound
+              );
+              if (diag) members.push(diag);
+            }
+          }
+        }
       }
     });
+
+    // Gable overhang ladder lookouts (between gable wall rafter and fly rafter on both slopes)
+    if (overhangBays.length > 0) {
+      const xMin = ridgeThickness / 2 + 0.15;
+      const xMax = halfRoofWidth - 0.15;
+      const lookoutCount = Math.max(2, Math.ceil((xMax - xMin) / 0.6) + 1);
+      overhangBays.forEach((bay) => {
+        for (let i = 0; i < lookoutCount; i++) {
+          const t = lookoutCount === 1 ? 0.5 : i / (lookoutCount - 1);
+          const lx = xMin + t * (xMax - xMin);
+          const ly = topElevation + (halfGableWidth - lx) * tanA + (rafterHeight / 2) / cosA;
+          members.push({
+            id: `roof-blocking-overhang-right-${bay.key}-${i}`,
+            type: 'joist',
+            position: [lx, ly, bay.centerZ],
+            rotation: [0, 0, -angleRad],
+            size: [rafterThickness, rafterHeight, bay.lenZ],
+          });
+          members.push({
+            id: `roof-blocking-overhang-left-${bay.key}-${i}`,
+            type: 'joist',
+            position: [-lx, ly, bay.centerZ],
+            rotation: [0, 0, angleRad],
+            size: [rafterThickness, rafterHeight, bay.lenZ],
+          });
+        }
+      });
+    }
+
+    // Wall-line eave rafter blocking between main rafters over left & right walls
+    for (let i = 0; i < mainRafterZs.length - 1; i++) {
+      const bayLen = (mainRafterZs[i + 1] - rafterThickness / 2) - (mainRafterZs[i] + rafterThickness / 2);
+      if (bayLen <= 0.015) continue;
+      const bayCenterZ = (mainRafterZs[i] + mainRafterZs[i + 1]) / 2;
+      const xWall = width / 2;
+      const ly = topElevation + (halfGableWidth - xWall) * tanA + (rafterHeight / 2) / cosA;
+      members.push({
+        id: `roof-blocking-eave-right-${i}`,
+        type: 'joist',
+        position: [xWall, ly, bayCenterZ],
+        rotation: [0, 0, -angleRad],
+        size: [rafterThickness, rafterHeight, bayLen],
+      });
+      members.push({
+        id: `roof-blocking-eave-left-${i}`,
+        type: 'joist',
+        position: [-xWall, ly, bayCenterZ],
+        rotation: [0, 0, angleRad],
+        size: [rafterThickness, rafterHeight, bayLen],
+      });
+    }
   }
 
   return members;

@@ -2,6 +2,8 @@ import { ProjectState } from '../../../types';
 import { FramingMember } from '../../../utils/framingEngine';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
 import {
+  getFloorBaseElevation,
+  getFloorHeight,
   getInsulationLabel,
   getSheetingLabel,
   getSideCoverLabel,
@@ -215,19 +217,21 @@ function renderWallBlueprintBlock(
   wall: AnyWall,
   wallTitle: string,
   wallMembers: FramingMember[],
-  heightPerFloor: number,
+  floorHeight: number,
   floorLevel: number,
-  getCutIdentifier: (nominal: string, length: number) => string
+  getCutIdentifier: (nominal: string, length: number) => string,
+  floorBaseY?: number
 ): string {
   const wallLength = getWallLength(wall);
   const svgStr = generateWallSVGString(
     wall,
     wallMembers,
-    heightPerFloor,
+    floorHeight,
     getCutIdentifier,
     floorLevel,
     true,
-    `print-svg-${wall.id}`
+    `print-svg-${wall.id}`,
+    floorBaseY
   );
 
   const wallGroups: Record<string, { nominal: string; role: string; length: number; count: number }> = {};
@@ -361,15 +365,19 @@ export function exportBlueprintToPrintWindow(
         `;
       }
 
+      const floorH = getFloorHeight(floor, dim);
+      const floorBaseY = getFloorBaseElevation(state.floors, floor.level, dim);
+
       const outerWallsHtml = floor.walls
         .map((wall) =>
           renderWallBlueprintBlock(
             wall,
             getWallDisplayTitle(wall.id),
             framing.filter((m) => m.floorId === floor.id && m.wallId === wall.id),
-            dim.heightPerFloor,
+            floorH,
             floor.level,
-            getCutIdentifier
+            getCutIdentifier,
+            floorBaseY
           )
         )
         .join('');
@@ -380,9 +388,10 @@ export function exportBlueprintToPrintWindow(
             wall,
             `Partition Wall ${idx + 1}`,
             framing.filter((m) => m.floorId === floor.id && m.wallId === wall.id),
-            dim.heightPerFloor,
+            floorH,
             floor.level,
-            getCutIdentifier
+            getCutIdentifier,
+            floorBaseY
           )
         )
         .join('');
@@ -410,7 +419,25 @@ export function exportBlueprintToPrintWindow(
     const roofGroups: Record<string, { nominal: string; role: string; length: number; count: number }> = {};
     roofMembers.forEach((r) => {
       const len = Math.max(r.size[0], r.size[1], r.size[2]);
-      const typeLabel = r.id.includes('ridge') ? 'Ridge Beam' : r.id.includes('collar') ? 'Collar Tie' : 'Rafter';
+      const typeLabel = r.id.includes('ridge')
+        ? 'Ridge Beam'
+        : r.id.includes('blocking-overhang')
+          ? 'Gable Overhang Blocking'
+          : r.id.includes('blocking-eave')
+            ? 'Eave Rafter Blocking'
+            : r.id.includes('collar')
+              ? 'Collar Tie'
+              : r.id.includes('attic-stud')
+                ? 'Attic Vertical Stud'
+                : r.id.includes('attic-diag')
+                  ? 'Attic Diagonal Brace'
+                  : r.id.includes('chord')
+                    ? 'Truss Bottom Chord'
+                    : r.id.includes('monopitch-stud')
+                      ? 'Monopitch Stud'
+                      : r.id.includes('monopitch-diag')
+                        ? 'Monopitch Diagonal'
+                        : 'Rafter';
       const key = `2x6 (40x140mm)-${typeLabel}-${len.toFixed(2)}`;
       if (!roofGroups[key]) roofGroups[key] = { nominal: '2x6 (40x140mm)', role: typeLabel, length: len, count: 0 };
       roofGroups[key].count++;

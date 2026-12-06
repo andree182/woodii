@@ -1,8 +1,16 @@
 import { useProjectStore } from '../../store';
-import { InternalWall, RoofConfig, RoofCoversConfig, SubObject, TopCoverConfig, Wall } from '../../types';
-import { clampOpeningRect, getWallLength, isRoofFloorEnabled } from '../../utils/wallGeometry';
+import { FlatRoofStyle, InternalWall, RoofConfig, RoofCoversConfig, SaddleRoofStyle, SubObject, TopCoverConfig, Wall } from '../../types';
 import {
+  clampOpeningRect,
+  getFloorBaseElevation,
+  getFloorHeight,
+  getWallLength,
+  isRoofFloorEnabled,
+} from '../../utils/wallGeometry';
+import {
+  DEFAULT_ATTIC_WIDTH_RATIO,
   DEFAULT_COLLAR_TIE_HEIGHT,
+  DEFAULT_MONOPITCH_STUD_COUNT,
   computeCollarTieSpec,
   getGableOverhang,
 } from '../../utils/framing/roofGenerator';
@@ -26,6 +34,7 @@ export default function SelectionTab() {
     roofCovers,
     setRoofCoversConfig,
     setFloorOpening,
+    setFloorHeight,
     resetProject,
   } = useProjectStore();
 
@@ -125,73 +134,134 @@ export default function SelectionTab() {
                 Deselect
               </button>
             </div>
-            {selectedType === 'wall' && selectedWall && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
-                  Wall length: <strong>{getWallLength(selectedWall).toFixed(2)}m</strong>
-                </p>
-                <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
-                  Wall thickness: <strong>{selectedWall.thickness.toFixed(2)}m</strong>
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #333', paddingTop: '8px' }}>
-                  <span style={{ fontSize: '10px', color: '#888', textTransform: 'uppercase', fontWeight: 600 }}>Add Openings:</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
-                    <button
-                      onClick={() => addSubObject(selectedId, 'door')}
-                      style={{
-                        padding: '6px',
-                        backgroundColor: '#2a2a2a',
-                        color: '#ccc',
-                        border: '1px solid #444',
-                        borderRadius: '4px',
-                        fontSize: '10px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      + Door
-                    </button>
-                    <button
-                      onClick={() => addSubObject(selectedId, 'window')}
-                      style={{
-                        padding: '6px',
-                        backgroundColor: '#2a2a2a',
-                        color: '#ccc',
-                        border: '1px solid #444',
-                        borderRadius: '4px',
-                        fontSize: '10px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      + Window
-                    </button>
-                    <button
-                      onClick={() => addSubObject(selectedId, 'opening')}
-                      style={{
-                        padding: '6px',
-                        backgroundColor: '#2a2a2a',
-                        color: '#ccc',
-                        border: '1px solid #444',
-                        borderRadius: '4px',
-                        fontSize: '10px',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      + Passage
-                    </button>
+            {selectedType === 'wall' && selectedWall && (() => {
+              const parts = selectedId.split('-');
+              const wallFloorId = `${parts[0]}-${parts[1]}`;
+              const wallFloor = floors.find((f) => f.id === wallFloorId);
+              const wallFloorH = getFloorHeight(wallFloor, dimensions);
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
+                    Wall length: <strong>{getWallLength(selectedWall).toFixed(2)}m</strong>
+                  </p>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
+                    Wall thickness: <strong>{selectedWall.thickness.toFixed(2)}m</strong>
+                  </p>
+                  {wallFloor && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <label style={{ fontSize: '11px', color: '#aaa' }}>Floor / Wall Height (m):</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.3"
+                        max="5.0"
+                        value={wallFloorH}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                            setFloorHeight(wallFloor.id, v);
+                          }
+                        }}
+                        style={{
+                          width: '80px',
+                          padding: '5px 6px',
+                          backgroundColor: '#121212',
+                          border: '1px solid #444',
+                          borderRadius: '4px',
+                          color: '#fff',
+                          fontSize: '11px',
+                          textAlign: 'right',
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #333', paddingTop: '8px' }}>
+                    <span style={{ fontSize: '10px', color: '#888', textTransform: 'uppercase', fontWeight: 600 }}>Add Openings:</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                      <button
+                        onClick={() => addSubObject(selectedId, 'door')}
+                        style={{
+                          padding: '6px',
+                          backgroundColor: '#2a2a2a',
+                          color: '#ccc',
+                          border: '1px solid #444',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + Door
+                      </button>
+                      <button
+                        onClick={() => addSubObject(selectedId, 'window')}
+                        style={{
+                          padding: '6px',
+                          backgroundColor: '#2a2a2a',
+                          color: '#ccc',
+                          border: '1px solid #444',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + Window
+                      </button>
+                      <button
+                        onClick={() => addSubObject(selectedId, 'opening')}
+                        style={{
+                          padding: '6px',
+                          backgroundColor: '#2a2a2a',
+                          color: '#ccc',
+                          border: '1px solid #444',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        + Passage
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
             {selectedType === 'wall' && selectedInternalWall && (() => {
               const wall = selectedInternalWall;
               const floor = floors.find(f => (f.internalWalls || []).some(w => w.id === selectedId));
               if (!floor) return null;
               const length = getWallLength(wall);
+              const floorH = getFloorHeight(floor, dimensions);
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <p style={{ margin: 0, fontSize: '12px', color: '#aaa' }}>
                     Internal Wall Length: <strong>{length.toFixed(2)}m</strong>
                   </p>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <label style={{ fontSize: '11px', color: '#aaa' }}>Floor / Wall Height (m):</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.3"
+                      max="5.0"
+                      value={floorH}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                          setFloorHeight(floor.id, v);
+                        }
+                      }}
+                      style={{
+                        width: '80px',
+                        padding: '5px 6px',
+                        backgroundColor: '#121212',
+                        border: '1px solid #444',
+                        borderRadius: '4px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        textAlign: 'right',
+                      }}
+                    />
+                  </div>
                   {/* Timber Configuration */}
                   <div style={{ borderTop: '1px solid #333', paddingTop: '10px', marginTop: '6px' }}>
                     <h4 style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#ff8c00', textTransform: 'uppercase' }}>Timber & Lining</h4>
@@ -426,10 +496,41 @@ export default function SelectionTab() {
                 }
               };
 
+              const floorElev = getFloorBaseElevation(floors, floor.level, dimensions);
+              const floorH = getFloorHeight(floor, dimensions);
+
               return (
                 <div style={{ fontSize: '12px', color: '#aaa', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div>Selected Floor: <strong style={{ color: '#fff' }}>{isRoofFloor ? 'Attic / Roof Floor' : `Floor ${floor.level}`}</strong></div>
-                  <div>Selected Floor Elevation: <strong style={{ color: '#fff' }}>{floor.level * dimensions.heightPerFloor}m</strong></div>
+                  <div>Selected Floor Elevation: <strong style={{ color: '#fff' }}>{floorElev.toFixed(2)}m</strong></div>
+                  {!isRoofFloor && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <label style={{ fontSize: '11px', color: '#aaa' }}>Floor Height (m):</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.3"
+                        max="5.0"
+                        value={floorH}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (Number.isFinite(v) && v >= 0.3 && v <= 5.0) {
+                            setFloorHeight(floor.id, v);
+                          }
+                        }}
+                        style={{
+                          width: '80px',
+                          padding: '5px 6px',
+                          backgroundColor: '#121212',
+                          border: '1px solid #444',
+                          borderRadius: '4px',
+                          color: '#fff',
+                          fontSize: '11px',
+                          textAlign: 'right',
+                        }}
+                      />
+                    </div>
+                  )}
                   {!isRoofFloor && <div>Walls count: <strong style={{ color: '#fff' }}>{floor.walls.length}</strong></div>}
                   
                   <div style={{ borderTop: '1px solid #333', paddingTop: '10px', marginTop: '4px' }}>
@@ -739,52 +840,138 @@ export default function SelectionTab() {
                 />
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: roof.type === 'saddle' ? '1fr 1fr' : '1fr', gap: '8px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Thickness (m)</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0.05"
-                  max="0.5"
-                  value={roof.thickness}
-                  onChange={(e) => handleRoofChange('thickness', parseFloat(e.target.value) || 0.05)}
-                  style={{
-                    width: '100%',
-                    padding: '8px',
-                    backgroundColor: '#1a1a1a',
-                    border: '1px solid #444',
-                    borderRadius: '6px',
-                    color: '#e0e0e0',
-                    fontSize: '12px'
-                  }}
-                />
-              </div>
-              {roof.type === 'saddle' && (() => {
-                const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
-                const halfGableWidth = dimensions.width / 2 + wallThickness * 0.5;
-                const angleRad = (roof.inclination * Math.PI) / 180;
-                const spec = computeCollarTieSpec(
-                  halfGableWidth,
-                  angleRad,
-                  roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT
-                );
-                const maxH = spec ? Number(spec.maxValidHeight.toFixed(2)) : 0;
-                return (
+            {roof.type === 'saddle' ? (
+              <>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Saddle Framing Style</label>
+                  <select
+                    value={roof.saddleStyle || 'collar_tie'}
+                    onChange={(e) => handleRoofChange('saddleStyle', e.target.value as SaddleRoofStyle)}
+                    style={{
+                      width: '100%',
+                      padding: '8px',
+                      backgroundColor: '#1a1a1a',
+                      border: '1px solid #444',
+                      borderRadius: '6px',
+                      color: '#e0e0e0',
+                      fontSize: '12px'
+                    }}
+                  >
+                    <option value="collar_tie">Joist / Collar Tie</option>
+                    <option value="attic">Attic (2 Vertical Studs + Joist Above)</option>
+                    <option value="sturdy_attic">Sturdy Attic (Attic + Diagonal Supports)</option>
+                  </select>
+                </div>
+
+                {(() => {
+                  const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
+                  const halfGableWidth = dimensions.width / 2 + wallThickness * 0.5;
+                  const angleRad = (roof.inclination * Math.PI) / 180;
+                  const spec = computeCollarTieSpec(
+                    halfGableWidth,
+                    angleRad,
+                    roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT
+                  );
+                  const maxH = spec ? Number(spec.maxValidHeight.toFixed(2)) : 0;
+                  const isAttic = roof.saddleStyle === 'attic' || roof.saddleStyle === 'sturdy_attic';
+                  const ratio = roof.atticWidthRatio ?? DEFAULT_ATTIC_WIDTH_RATIO;
+                  const innerRoomW = (halfGableWidth * ratio * 2).toFixed(2);
+                  return (
+                    <div style={{ display: 'grid', gridTemplateColumns: isAttic ? '1fr 1fr' : '1fr', gap: '8px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>
+                          {isAttic ? 'Ceiling Joist H (m)' : 'Collar Tie H (m)'}{spec ? ` (max ${maxH})` : ' (pitch too low)'}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.05"
+                          max={spec ? maxH : 2.0}
+                          disabled={!spec}
+                          value={roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT}
+                          onChange={(e) =>
+                            handleRoofChange('collarTieHeight', Math.max(0.05, parseFloat(e.target.value) || 0.05))
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '8px',
+                            backgroundColor: '#1a1a1a',
+                            border: '1px solid #444',
+                            borderRadius: '6px',
+                            color: '#e0e0e0',
+                            fontSize: '12px',
+                            opacity: spec ? 1 : 0.5,
+                          }}
+                        />
+                      </div>
+                      {isAttic && (
+                        <div>
+                          <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>
+                            Attic Width % ({innerRoomW}m)
+                          </label>
+                          <input
+                            type="number"
+                            step="5"
+                            min="25"
+                            max="75"
+                            value={Math.round(ratio * 100)}
+                            onChange={(e) => {
+                              const pct = Math.max(25, Math.min(75, parseInt(e.target.value) || 50));
+                              handleRoofChange('atticWidthRatio', pct / 100);
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '8px',
+                              backgroundColor: '#1a1a1a',
+                              border: '1px solid #444',
+                              borderRadius: '6px',
+                              color: '#e0e0e0',
+                              fontSize: '12px',
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </>
+            ) : (
+              <>
+                <div>
+                  <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Flat Roof Framing Style</label>
+                  <select
+                    value={roof.flatStyle || 'empty'}
+                    onChange={(e) => handleRoofChange('flatStyle', e.target.value as FlatRoofStyle)}
+                    style={{
+                      width: '100%',
+                      padding: '8px',
+                      backgroundColor: '#1a1a1a',
+                      border: '1px solid #444',
+                      borderRadius: '6px',
+                      color: '#e0e0e0',
+                      fontSize: '12px'
+                    }}
+                  >
+                    <option value="empty">Empty (Rafters Only)</option>
+                    <option value="monopitch">Monopitch Truss (Studs + Diagonals)</option>
+                  </select>
+                </div>
+
+                {roof.flatStyle === 'monopitch' && (
                   <div>
                     <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>
-                      Collar Tie H (m){spec ? ` (max ${maxH})` : ' (pitch too low)'}
+                      Vertical Web Studs (1–8)
                     </label>
                     <input
                       type="number"
-                      step="0.05"
-                      min="0.05"
-                      max={spec ? maxH : 2.0}
-                      disabled={!spec}
-                      value={roof.collarTieHeight ?? DEFAULT_COLLAR_TIE_HEIGHT}
-                      onChange={(e) =>
-                        handleRoofChange('collarTieHeight', Math.max(0.05, parseFloat(e.target.value) || 0.05))
-                      }
+                      step="1"
+                      min="1"
+                      max="8"
+                      value={roof.monopitchStudCount ?? DEFAULT_MONOPITCH_STUD_COUNT}
+                      onChange={(e) => {
+                        const count = Math.max(1, Math.min(8, parseInt(e.target.value) || DEFAULT_MONOPITCH_STUD_COUNT));
+                        handleRoofChange('monopitchStudCount', count);
+                      }}
                       style={{
                         width: '100%',
                         padding: '8px',
@@ -793,13 +980,12 @@ export default function SelectionTab() {
                         borderRadius: '6px',
                         color: '#e0e0e0',
                         fontSize: '12px',
-                        opacity: spec ? 1 : 0.5,
                       }}
                     />
                   </div>
-                );
-              })()}
-            </div>
+                )}
+              </>
+            )}
 
             {/* Top Cover Material & Dimensions */}
             <div style={{ borderTop: '1px solid #333', paddingTop: '12px', marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>

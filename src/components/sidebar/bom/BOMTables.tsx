@@ -231,13 +231,27 @@ export function RoofCutList({ roofMembers, getCutIdentifier }: RoofCutListProps)
   roofMembers.forEach((r) => {
     const [w, h, d] = r.size;
     const len = Math.max(w, h, d);
-    const nominal = d > 0.1 || r.type === 'rafter' || r.type === 'ridge'
+    const nominal = d > 0.1 || h > 0.1 || r.type === 'rafter' || r.type === 'ridge' || r.id.includes('blocking')
       ? '2x6 (40x140mm)'
       : '2x4 (40x90mm)';
 
     let typeLabel = r.type === 'ridge' ? 'Ridge Beam' : (r.type === 'rafter' ? 'Rafter' : 'Collar Tie');
-    if (r.id.includes('collar-tie')) {
+    if (r.id.includes('blocking-overhang')) {
+      typeLabel = 'Gable Overhang Blocking';
+    } else if (r.id.includes('blocking-eave')) {
+      typeLabel = 'Eave Rafter Blocking';
+    } else if (r.id.includes('collar-tie')) {
       typeLabel = 'Collar Tie';
+    } else if (r.id.includes('attic-stud')) {
+      typeLabel = 'Attic Vertical Stud';
+    } else if (r.id.includes('attic-diag')) {
+      typeLabel = 'Attic Diagonal Brace';
+    } else if (r.id.includes('attic-chord') || r.id.includes('monopitch-chord')) {
+      typeLabel = 'Truss Bottom Chord';
+    } else if (r.id.includes('monopitch-stud')) {
+      typeLabel = 'Monopitch Stud';
+    } else if (r.id.includes('monopitch-diag')) {
+      typeLabel = 'Monopitch Diagonal';
     }
     const key = `${nominal}-${typeLabel}-${len.toFixed(3)}`;
 
