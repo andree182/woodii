@@ -13,6 +13,8 @@ interface SingleWallFramingInput {
   wallId: string;
   start: [number, number];
   end: [number, number];
+  frameStart: number;
+  frameEnd: number;
   subObjects: SubObject[];
   lumberThickness: number;
   studDepth: number;
@@ -20,7 +22,7 @@ interface SingleWallFramingInput {
   wallYOffset: number;
   yStart: number;
   yEnd: number;
-  topPlate2Delta: number;
+  topPlate1Delta: number;
   cornersBacking: number[];
   wallBlocking: boolean;
 }
@@ -31,6 +33,8 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
     wallId,
     start,
     end,
+    frameStart,
+    frameEnd,
     subObjects,
     lumberThickness,
     studDepth,
@@ -38,7 +42,7 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
     wallYOffset,
     yStart: topYStart,
     yEnd: topYEnd,
-    topPlate2Delta,
+    topPlate1Delta,
     cornersBacking,
     wallBlocking,
   } = input;
@@ -48,16 +52,18 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
   const dx = endX - startX;
   const dz = endZ - startZ;
   const length = Math.sqrt(dx * dx + dz * dz);
-  if (length < 0.05) return;
+  const frameLength = frameEnd - frameStart;
+  if (length < 0.05 || frameLength < 0.05) return;
 
   const rotationY = -Math.atan2(dz, dx);
   const cosY = Math.cos(rotationY);
   const sinY = Math.sin(rotationY);
 
+  // Matches Three.js Y-axis rotation matrix: [x*cos + z*sin, y, -x*sin + z*cos]
   const toWorld = (lx: number, ly: number, lz: number): [number, number, number] => [
-    startX + lx * cosY - lz * sinY,
+    startX + lx * cosY + lz * sinY,
     wallYOffset + ly,
-    startZ - lx * sinY - lz * cosY,
+    startZ - lx * sinY + lz * cosY,
   ];
 
   const getWallHeightAtX = (x: number): number => {
@@ -77,8 +83,8 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
 
     if ((isDoor || isOpening) && currentElevation < 0.05) {
       cuts.push({
-        start: obj.position - obj.width / 2,
-        end: obj.position + obj.width / 2,
+        start: Math.max(frameStart, obj.position - obj.width / 2),
+        end: Math.min(frameEnd, obj.position + obj.width / 2),
       });
     }
   });
@@ -86,15 +92,15 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
   cuts.sort((a, b) => a.start - b.start);
 
   const bottomSegments: { start: number; end: number }[] = [];
-  let currentX = 0;
+  let currentX = frameStart;
   cuts.forEach((cut) => {
     if (cut.start - currentX > 0.02) {
       bottomSegments.push({ start: currentX, end: cut.start });
     }
     currentX = Math.max(currentX, cut.end);
   });
-  if (length - currentX > 0.02) {
-    bottomSegments.push({ start: currentX, end: length });
+  if (frameEnd - currentX > 0.02) {
+    bottomSegments.push({ start: currentX, end: frameEnd });
   }
 
   bottomSegments.forEach((seg, idx) => {
@@ -110,39 +116,46 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
     });
   });
 
-  // B. Top Plates (Double, interlocking at outer corners)
-  const avgY = (topYStart + topYEnd) / 2;
-  const slopeAngle = Math.atan2(topYEnd - topYStart, length);
-  const plate1Len = length;
-  const plate2Len = length + topPlate2Delta;
+  // B. Top Plates (Double, interlocking at outer corners by exact studDepth)
+  const frameMidX = (frameStart + frameEnd) / 2;
+  const frameYStart = getWallHeightAtX(frameStart);
+  const frameYEnd = getWallHeightAtX(frameEnd);
+  const avgY = (frameYStart + frameYEnd) / 2;
+  const slopeAngle = Math.atan2(frameYEnd - frameYStart, frameLength);
+  const cosSlope = Math.cos(slopeAngle) || 1;
+  const lowerPlateLen = frameLength / cosSlope;
+  const upperPlateLen = (frameLength + topPlate1Delta) / cosSlope;
 
+  // Upper top plate (interlocking across/inside corners by ±2*studDepth)
   members.push({
     id: `wall-top-plate-1-${floorId}-${wallId}-0.00`,
     type: 'plate',
-    position: toWorld(length / 2, avgY - lumberThickness / 2, wallLz),
+    position: toWorld(frameMidX, avgY - lumberThickness / 2, wallLz),
     rotation: [0, rotationY, slopeAngle],
-    size: [plate2Len, lumberThickness, studDepth],
+    size: [upperPlateLen, lumberThickness, studDepth],
     floorId,
     wallId,
   });
+  // Lower top plate (matches exact framing span [frameStart, frameEnd])
   members.push({
     id: `wall-top-plate-2-${floorId}-${wallId}-0.00`,
     type: 'plate',
-    position: toWorld(length / 2, avgY - lumberThickness * 1.5, wallLz),
+    position: toWorld(frameMidX, avgY - lumberThickness * 1.5, wallLz),
     rotation: [0, rotationY, slopeAngle],
-    size: [plate1Len, lumberThickness, studDepth],
+    size: [lowerPlateLen, lumberThickness, studDepth],
     floorId,
     wallId,
   });
 
   // C. Studs (Californian Corner, End, and Spaced)
   const studSpacing = 0.6; // 60cm stud spacing
-  const studCount = Math.floor(length / studSpacing) + 1;
+  const studCount = Math.floor(frameLength / studSpacing) + 1;
   const studLocations: number[] = [];
 
   for (let i = 0; i < studCount; i++) {
-    const x = i * studSpacing;
-    if (x > 0.05 && x < length - 0.05) {
+    const x = frameStart + i * studSpacing;
+    const tooCloseToBacking = cornersBacking.some((bx) => Math.abs(x - bx) < lumberThickness + 0.01);
+    if (x > frameStart + 0.05 && x < frameEnd - 0.05 && !tooCloseToBacking) {
       studLocations.push(x);
     }
   }
@@ -170,8 +183,8 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
     });
   };
 
-  pushStud(`wall-stud-start-${floorId}-${wallId}`, lumberThickness / 2);
-  pushStud(`wall-stud-end-${floorId}-${wallId}`, length - lumberThickness / 2);
+  pushStud(`wall-stud-start-${floorId}-${wallId}`, frameStart + lumberThickness / 2);
+  pushStud(`wall-stud-end-${floorId}-${wallId}`, frameEnd - lumberThickness / 2);
   cornersBacking.forEach((bx, idx) => {
     pushStud(`wall-stud-corner-backing-${idx}-${floorId}-${wallId}`, bx);
   });
@@ -293,8 +306,8 @@ function generateSingleWallFraming(input: SingleWallFramingInput, members: Frami
   // E. Staggered Wall Blocking (Noggings)
   if (wallBlocking) {
     const studXCoords: number[] = [
-      lumberThickness / 2,
-      length - lumberThickness / 2,
+      frameStart + lumberThickness / 2,
+      frameEnd - lumberThickness / 2,
       ...cornersBacking,
     ];
     studLocations.forEach((sx) => {
@@ -363,16 +376,30 @@ export function generateWalls(state: ProjectState): FramingMember[] {
       const length = Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]);
       const bounds = getOuterWallHeightBounds(wall, floor.level, totalFloors, state.dimensions, state.roof);
 
-      let topPlate2Delta = 0;
+      let frameStart = 0;
+      let frameEnd = length;
+      let topPlate1Delta = 0;
       const cornersBacking: number[] = [];
+
       if (wall.id === 'wall-front' || wall.id === 'wall-back') {
-        topPlate2Delta = -2 * wall.thickness;
+        // Front/back framing sits inside the outer cladding layer [outer, length - outer]
+        // matching the exact outer rim joist width (outerW = width + T - 2*outer)
+        frameStart = outer;
+        frameEnd = length - outer;
+        // Upper top plate stops flush against side wall upper top plates (shortened by middle at each end)
+        topPlate1Delta = -2 * middle;
+        // Californian 3-stud corner backing studs: flush with side wall inner framing face, providing interior nailer lip
         cornersBacking.push(
-          wall.thickness - DEFAULT_LUMBER_THICKNESS / 2,
-          length - wall.thickness + DEFAULT_LUMBER_THICKNESS / 2
+          frameStart + middle + DEFAULT_LUMBER_THICKNESS / 2,
+          frameEnd - middle - DEFAULT_LUMBER_THICKNESS / 2
         );
       } else if (wall.id === 'wall-left' || wall.id === 'wall-right') {
-        topPlate2Delta = 2 * wall.thickness;
+        // Side wall framing extends by +inner at both ends to butt flush against front/back framing inner faces
+        // (independent of inner lining thickness: length + 2*inner = outerD - 2*middle)
+        frameStart = -inner;
+        frameEnd = length + inner;
+        // Upper top plate extends by middle at each end to interlock across front/back lower top plates
+        topPlate1Delta = 2 * middle;
       }
 
       generateSingleWallFraming(
@@ -381,6 +408,8 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           wallId: wall.id,
           start: wall.start,
           end: wall.end,
+          frameStart,
+          frameEnd,
           subObjects: wall.subObjects,
           lumberThickness: DEFAULT_LUMBER_THICKNESS,
           studDepth: middle,
@@ -388,7 +417,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           wallYOffset,
           yStart: bounds.isSloped ? bounds.hLeft : bounds.wallBaseHeight,
           yEnd: bounds.isSloped ? bounds.hRight : bounds.wallBaseHeight,
-          topPlate2Delta,
+          topPlate1Delta,
           cornersBacking,
           wallBlocking,
         },
@@ -399,12 +428,15 @@ export function generateWalls(state: ProjectState): FramingMember[] {
     // Internal partition walls
     const internalWallHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor);
     (floor.internalWalls || []).forEach((wall) => {
+      const length = Math.hypot(wall.end[0] - wall.start[0], wall.end[1] - wall.start[1]);
       generateSingleWallFraming(
         {
           floorId: floor.id,
           wallId: wall.id,
           start: wall.start,
           end: wall.end,
+          frameStart: 0,
+          frameEnd: length,
           subObjects: wall.subObjects,
           lumberThickness: wall.timberSize.thickness,
           studDepth: wall.timberSize.width,
@@ -412,7 +444,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
           wallYOffset,
           yStart: internalWallHeight,
           yEnd: internalWallHeight,
-          topPlate2Delta: 0,
+          topPlate1Delta: 0,
           cornersBacking: [],
           wallBlocking,
         },

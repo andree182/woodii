@@ -84,8 +84,8 @@ export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
   // Group label/role mapping
   let role = 'Stud';
   if (member.id.includes('bottom-plate')) role = 'Bottom Plate';
-  else if (member.id.includes('top-plate-1')) role = 'Top Plate (Lower)';
-  else if (member.id.includes('top-plate-2')) role = 'Top Plate (Upper)';
+  else if (member.id.includes('top-plate-1')) role = 'Top Plate (Upper)';
+  else if (member.id.includes('top-plate-2')) role = 'Top Plate (Lower)';
   else if (member.id.includes('stud-start') || member.id.includes('stud-end')) role = 'Corner Stud';
   else if (member.id.includes('corner-backing')) role = 'Corner Backing Stud';
   else if (member.id.includes('spaced')) role = 'Common Stud';

@@ -179,8 +179,8 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
             depth: inner,
             color: wallPreset === 'diffusion_open' ? '#d2b48c' : '#e6e6e6',
             opacity: mode === 'seeThrough' ? 0.5 : 1.0,
-            xStartOffset: isSideWall ? -inner : inner + middle,
-            xEndOffset: isSideWall ? -inner : inner + middle,
+            xStartOffset: isSideWall ? 0 : outer + middle,
+            xEndOffset: isSideWall ? 0 : outer + middle,
           }
         ];
 

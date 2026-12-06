@@ -126,23 +126,67 @@ describe('Wall Geometry & Framing Invariants', () => {
     expect(clamped.z).toBeCloseTo(-3.0 / 2 + 0.5 + 0.2, 4);
   });
 
-  it('generates Californian 3-stud corners and interlocking double top plates on outer walls', () => {
-    const state = makeProjectState();
-    const members = generateWalls(state);
+  it('generates Californian 3-stud corners and flush interlocking double top plates regardless of outer/inner layer thickness', () => {
+    const layerConfigs = [
+      { outer: 0.02, middle: 0.10, inner: 0.03 }, // default
+      { outer: 0.035, middle: 0.10, inner: 0.00 }, // diffusion-closed
+      { outer: 0.02, middle: 0.10, inner: 0.08 }, // thick inner layer (previously deformed!)
+      { outer: 0.015, middle: 0.05, inner: 0.04 }, // thin stud playhouse with thick inner
+    ];
 
-    const frontBacking = members.filter((m) => m.id.includes('corner-backing') && m.wallId === 'wall-front');
-    const leftBacking = members.filter((m) => m.id.includes('corner-backing') && m.wallId === 'wall-left');
-    expect(frontBacking.length).toBe(2);
-    expect(leftBacking.length).toBe(0);
+    for (const wallLayers of layerConfigs) {
+      const state = makeProjectState({ wallLayers });
+      const { width, depth } = state.dimensions;
+      const { outer, middle, inner } = wallLayers;
+      const T = outer + middle + inner;
+      const halfFrameW = (width + T - 2 * outer) / 2;
+      const halfFrameD = (depth + T - 2 * outer) / 2;
+      const halfFrameWIn = halfFrameW - middle;
+      const halfFrameDIn = halfFrameD - middle;
 
-    const frontTop1 = members.find((m) => m.id.includes('wall-top-plate-1') && m.wallId === 'wall-front')!;
-    const frontTop2 = members.find((m) => m.id.includes('wall-top-plate-2') && m.wallId === 'wall-front')!;
-    const leftTop1 = members.find((m) => m.id.includes('wall-top-plate-1') && m.wallId === 'wall-left')!;
-    const leftTop2 = members.find((m) => m.id.includes('wall-top-plate-2') && m.wallId === 'wall-left')!;
+      const members = generateWalls(state);
 
-    // Upper top plate on front/back is shortened by 2*thickness; on left/right extended by 2*thickness
-    expect(frontTop2.size[0] - frontTop1.size[0]).toBeCloseTo(0.30, 4);
-    expect(leftTop1.size[0] - leftTop2.size[0]).toBeCloseTo(0.30, 4);
+      const frontBacking = members.filter((m) => m.id.includes('corner-backing') && m.wallId === 'wall-front');
+      const leftBacking = members.filter((m) => m.id.includes('corner-backing') && m.wallId === 'wall-left');
+      expect(frontBacking.length).toBe(2);
+      expect(leftBacking.length).toBe(0);
+
+      const frontUpper = members.find((m) => m.id.includes('wall-top-plate-1') && m.wallId === 'wall-front')!;
+      const frontLower = members.find((m) => m.id.includes('wall-top-plate-2') && m.wallId === 'wall-front')!;
+      const leftUpper = members.find((m) => m.id.includes('wall-top-plate-1') && m.wallId === 'wall-left')!;
+      const leftLower = members.find((m) => m.id.includes('wall-top-plate-2') && m.wallId === 'wall-left')!;
+      const rightUpper = members.find((m) => m.id.includes('wall-top-plate-1') && m.wallId === 'wall-right')!;
+
+      // 1. Interlocking delta is strictly 2 * middle (stud depth), never 2 * wall.thickness
+      expect(frontLower.size[0] - frontUpper.size[0]).toBeCloseTo(2 * middle, 4);
+      expect(leftUpper.size[0] - leftLower.size[0]).toBeCloseTo(2 * middle, 4);
+
+      // 2. Front framing sits flush with outer rim joist Z = +halfFrameD and spans [-halfFrameW, +halfFrameW]
+      expect(frontLower.position[2] + frontLower.size[2] / 2).toBeCloseTo(halfFrameD, 4);
+      expect(frontLower.position[2] - frontLower.size[2] / 2).toBeCloseTo(halfFrameDIn, 4);
+      expect(frontLower.size[0]).toBeCloseTo(halfFrameW * 2, 4);
+
+      // 3. Left & right framing outer X sits flush at ±halfFrameW, inner X at ±halfFrameWIn
+      expect(leftLower.position[0] - leftLower.size[2] / 2).toBeCloseTo(-halfFrameW, 4);
+      expect(leftLower.position[0] + leftLower.size[2] / 2).toBeCloseTo(-halfFrameWIn, 4);
+      expect(rightUpper.position[0] + rightUpper.size[2] / 2).toBeCloseTo(halfFrameW, 4);
+
+      // 4. Side lower top plates butt flush against front/back inner framing faces (zero gap, zero overlap)
+      expect(leftLower.position[2] + leftLower.size[0] / 2).toBeCloseTo(halfFrameDIn, 4);
+      expect(leftLower.position[2] - leftLower.size[0] / 2).toBeCloseTo(-halfFrameDIn, 4);
+
+      // 5. Side upper top plates extend flush to front/back outer framing faces (±halfFrameD)
+      expect(leftUpper.position[2] + leftUpper.size[0] / 2).toBeCloseTo(halfFrameD, 4);
+      expect(leftUpper.position[2] - leftUpper.size[0] / 2).toBeCloseTo(-halfFrameD, 4);
+
+      // 6. Front upper top plate butts flush against left/right upper top plates (±halfFrameWIn)
+      expect(frontUpper.position[0] - frontUpper.size[0] / 2).toBeCloseTo(-halfFrameWIn, 4);
+      expect(frontUpper.position[0] + frontUpper.size[0] / 2).toBeCloseTo(halfFrameWIn, 4);
+
+      // 7. Californian corner backing stud sits flush against left wall inner framing face (-halfFrameWIn)
+      const leftCornerBacking = frontBacking.find((m) => m.position[0] < 0)!;
+      expect(leftCornerBacking.position[0] - leftCornerBacking.size[0] / 2).toBeCloseTo(-halfFrameWIn, 4);
+    }
   });
 
   it('generates internal partition framing using custom timberSize without corner backing', () => {
