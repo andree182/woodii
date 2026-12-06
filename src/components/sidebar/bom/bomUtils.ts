@@ -81,10 +81,13 @@ export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
   // Project member coordinates onto wall direction vector to get local offset
   const localX = (px - startX) * unitX + (pz - startZ) * unitZ;
 
+  const slopeAngle = member.rotation[2] || 0;
+  const isSloped = Math.abs(slopeAngle) > 1e-3;
+
   // Group label/role mapping
   let role = 'Stud';
   if (member.id.includes('bottom-plate')) role = 'Bottom Plate';
-  else if (member.id.includes('top-plate-1')) role = 'Top Plate (Upper)';
+  else if (member.id.includes('top-plate-1')) role = isSloped ? 'Top Plate (Sloped)' : 'Top Plate (Upper)';
   else if (member.id.includes('top-plate-2')) role = 'Top Plate (Lower)';
   else if (member.id.includes('stud-start') || member.id.includes('stud-end')) role = 'Corner Stud';
   else if (member.id.includes('corner-backing')) role = 'Corner Backing Stud';
@@ -116,6 +119,7 @@ export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
     len,
     localX,
     isVertical,
+    slopeAngle,
   };
 };
 
@@ -134,7 +138,11 @@ export const generateWallSVGString = (
   let maxTopY = floorHeight;
   wallMembers.forEach((m) => {
     const localY = m.position[1] - baseElevation;
-    const approxHalfH = m.type === 'stud' ? Math.max(...m.size) / 2 : m.size[1] / 2;
+    const slopeAngle = m.rotation[2] || 0;
+    const approxHalfH =
+      m.type === 'stud'
+        ? Math.max(...m.size) / 2
+        : (Math.abs(Math.sin(slopeAngle)) * m.size[0] + Math.abs(Math.cos(slopeAngle)) * m.size[1]) / 2;
     if (localY + approxHalfH > maxTopY) {
       maxTopY = localY + approxHalfH;
     }
@@ -210,16 +218,25 @@ export const generateWallSVGString = (
       strokeColor = '#a88359';
     }
 
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    // Wall-local Z rotation (+CCW in 3D with +Y up) maps to inverted rotation in SVG (+Y down)
+    const slopeAngle = details.slopeAngle;
+    const groupTransform =
+      !isVertical && Math.abs(slopeAngle) > 1e-4
+        ? ` transform="rotate(${((-slopeAngle * 180) / Math.PI).toFixed(2)}, ${cx}, ${cy})"`
+        : '';
+
     let textStr = '';
     if (idNum) {
-      const rotStr = isVertical && h > 0.4 ? `transform="rotate(-90, ${x + w / 2}, ${y + h / 2})"` : '';
+      const rotStr = isVertical && h > 0.4 ? `transform="rotate(-90, ${cx}, ${cy})"` : '';
       const textFill = isPrintVariant ? '#df7300' : '#ff8c00';
       const strokeVal = isPrintVariant ? '#ffffff' : '#151515';
-      textStr = `<text x="${x + w / 2}" y="${y + h / 2}" font-size="${isVertical ? '0.08' : '0.07'}" fill="${textFill}" font-weight="900" text-anchor="middle" dominant-baseline="middle" paint-order="stroke fill" stroke="${strokeVal}" stroke-width="0.015" ${rotStr} style="font-family: monospace; pointer-events: none; user-select: none;">${idNum}</text>`;
+      textStr = `<text x="${cx}" y="${cy}" font-size="${isVertical ? '0.08' : '0.07'}" fill="${textFill}" font-weight="900" text-anchor="middle" dominant-baseline="middle" paint-order="stroke fill" stroke="${strokeVal}" stroke-width="0.015" ${rotStr} style="font-family: monospace; pointer-events: none; user-select: none;">${idNum}</text>`;
     }
 
     membersStr += `
-      <g>
+      <g${groupTransform}>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fillColor}" stroke="${strokeColor}" stroke-width="0.008" rx="0.005" ry="0.005" />
         ${textStr}
       </g>

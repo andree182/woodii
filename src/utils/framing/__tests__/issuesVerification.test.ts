@@ -13,6 +13,7 @@ import { generateFloorJoists } from '../floorGenerator';
 import { generateFraming } from '../../framingEngine';
 import { calculateCoversBOM, calculateOverlappedPieces } from '../../coversCalculator';
 import { DEMO_PROJECTS } from '../../demos';
+import { generateWallSVGString, getWallMemberDetails } from '../../../components/sidebar/bom/bomUtils';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 import {
@@ -757,5 +758,58 @@ describe('Issues Verification Suite', () => {
     const placement = computeRoofExteriorPlacement(envelope, corruptedState.roofCovers, 'saddle', 'solid');
     const rightFascia = placement.fasciaBoards.find((b) => b.key === 'saddle-right-fascia')!;
     expect(rightFascia.position[0] - rightFascia.size[0] / 2).toBeCloseTo(rafterOuterEaveX + 0.002, 4);
+  });
+
+  it('draws diagonal sloped top plates with matching SVG rotation on sloped flat-roof and vaulted gable walls', () => {
+    // 1. Flat-roof cabin (no attic floor): front wall slopes downward left->right by 8°
+    const flatDemo = DEMO_PROJECTS.cabin_5x35_flat.project;
+    const flatState: ProjectState = {
+      ...makeState({
+        dimensions: flatDemo.dimensions,
+        wallLayers: flatDemo.wallLayers,
+      }),
+      roof: { ...flatDemo.roof },
+      floors: flatDemo.floors,
+    };
+    const flatMembers = generateFraming(flatState).filter(
+      (m) => m.group === 'wall' && m.floorId === 'floor-0' && m.wallId === 'wall-front'
+    );
+    const flatFrontWall = flatState.floors[0].walls.find((w) => w.id === 'wall-front')!;
+    const flatTopPlates = flatMembers.filter((m) => m.id.includes('top-plate'));
+    expect(flatTopPlates.length).toBe(1);
+    expect(getWallMemberDetails(flatTopPlates[0], flatFrontWall).role).toBe('Top Plate (Sloped)');
+
+    const flatSvg = generateWallSVGString(
+      flatFrontWall,
+      flatMembers,
+      flatState.dimensions.heightPerFloor,
+      () => '1',
+      0,
+      false,
+      'test-flat-wall',
+      0
+    );
+    // Negative 3D slope (-8°) becomes +8.00° clockwise rotation in SVG (+Y down)
+    expect(flatSvg.includes('transform="rotate(8.00,')).toBe(true);
+
+    // 2. Vaulted saddle gable wall (hasRoofFloor: false): two opposing diagonal top plates (+30° and -30°)
+    const gableState = makeState({ dimensions: { width: 4.0, depth: 3.0, heightPerFloor: 2.5 } });
+    gableState.roof = { ...gableState.roof, type: 'saddle', inclination: 30, hasRoofFloor: false };
+    const gableMembers = generateFraming(gableState).filter(
+      (m) => m.group === 'wall' && m.floorId === 'floor-0' && m.wallId === 'wall-front'
+    );
+    const gableFrontWall = gableState.floors[0].walls.find((w) => w.id === 'wall-front')!;
+    const gableSvg = generateWallSVGString(
+      gableFrontWall,
+      gableMembers,
+      gableState.dimensions.heightPerFloor,
+      () => '1',
+      0,
+      false,
+      'test-gable-wall',
+      0
+    );
+    expect(gableSvg.includes('transform="rotate(-30.00,')).toBe(true);
+    expect(gableSvg.includes('transform="rotate(30.00,')).toBe(true);
   });
 });

@@ -47,6 +47,7 @@ export function WallFramingCutList({ members, wall, getCutIdentifier }: WallFram
       length: number;
       count: number;
       positions: number[];
+      horizontalSpan: number;
       isVertical: boolean;
     }
   } = {};
@@ -61,6 +62,7 @@ export function WallFramingCutList({ members, wall, getCutIdentifier }: WallFram
         length: details.len,
         count: 0,
         positions: [],
+        horizontalSpan: details.len * Math.cos(details.slopeAngle),
         isVertical: details.isVertical,
       };
     }
@@ -95,8 +97,8 @@ export function WallFramingCutList({ members, wall, getCutIdentifier }: WallFram
               placementText = sortedPos.map(p => `${p.toFixed(2)}m`).join(', ');
             } else {
               const sortedSpans = [...g.positions].map(center => {
-                const start = Math.max(0, center - g.length / 2);
-                const end = center + g.length / 2;
+                const start = Math.max(0, center - g.horizontalSpan / 2);
+                const end = center + g.horizontalSpan / 2;
                 return `spans ${start.toFixed(2)}m-${end.toFixed(2)}m`;
               }).join(', ');
               placementText = sortedSpans;
