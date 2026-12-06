@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { SideCoverConfig, SubObject, Wall } from '../../types';
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
@@ -27,6 +28,7 @@ interface WallLayerSpec {
 }
 
 export default function WallRenderer({ wall, level, floorId }: { wall: Wall; level: number; floorId: string }) {
+  const [isHovered, setIsHovered] = useState(false);
   const { controls } = useThree();
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
@@ -336,8 +338,9 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               }
 
               const layerColor = isSelected ? '#ff8c00' : layer.color;
-              const layerOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
+              const baseOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
               const isTransparent = mode === 'seeThrough';
+              const layerOpacity = isTransparent && isHovered ? baseOpacity * 0.25 : baseOpacity;
               const shape = createWallShape(layer.xStartOffset, layer.xEndOffset, layer.suffix === 'outer');
 
               return (
@@ -349,6 +352,13 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
                   onClick={(e) => {
                     e.stopPropagation();
                     selectObject(wallId, 'wall');
+                  }}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setIsHovered(true);
+                  }}
+                  onPointerOut={() => {
+                    setIsHovered(false);
                   }}
                 >
                   <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />

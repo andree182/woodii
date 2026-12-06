@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { InternalWall, SideCoverConfig } from '../../types';
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
@@ -27,6 +28,7 @@ interface InternalLayerSpec {
 }
 
 export default function InternalWallRenderer({ wall, level }: { wall: InternalWall; level: number }) {
+  const [isHovered, setIsHovered] = useState(false);
   const { controls } = useThree();
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
@@ -287,8 +289,9 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
               }
 
               const layerColor = isSelected ? '#ff8c00' : layer.color;
-              const layerOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
+              const baseOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
               const isTransparent = mode === 'seeThrough';
+              const layerOpacity = isTransparent && isHovered ? baseOpacity * 0.25 : baseOpacity;
               const shape = createInternalWallShape(0, 0);
 
               return (
@@ -300,6 +303,13 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                   onClick={(e) => {
                     e.stopPropagation();
                     selectObject(wallId, 'wall');
+                  }}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setIsHovered(true);
+                  }}
+                  onPointerOut={() => {
+                    setIsHovered(false);
                   }}
                 >
                   <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
@@ -358,10 +368,12 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
         }}
         onPointerOver={(e) => {
           e.stopPropagation();
+          setIsHovered(true);
           document.body.style.cursor = 'move';
         }}
         onPointerOut={(e) => {
           e.stopPropagation();
+          setIsHovered(false);
           document.body.style.cursor = 'auto';
         }}
       >
