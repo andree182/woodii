@@ -4,11 +4,13 @@ import { calculateCoversBOM } from '../../../utils/coversCalculator';
 import {
   getFloorBaseElevation,
   getFloorHeight,
+  getFloorJoistHeightAtLevel,
   getInsulationLabel,
   getSheetingLabel,
   getSideCoverLabel,
   getWallDisplayTitle,
   getWallLength,
+  isRoofFloorEnabled,
 } from '../../../utils/wallGeometry';
 import {
   AnyWall,
@@ -22,6 +24,7 @@ import {
   generateRoofCrossSectionSVG,
   generateRoofPlanSVG,
 } from './roofDrawingUtils';
+import { generateFloorFramePlanSVG } from './floorDrawingUtils';
 
 export interface BlueprintExportLists {
   foundationList: ConsolidatedBOMItem[];
@@ -343,30 +346,50 @@ export function exportBlueprintToPrintWindow(
           groups[key].count++;
         });
 
+        const floorJoistH = getFloorJoistHeightAtLevel(floor.level, storeFloors, state.roof, structuralConfig);
+        const floorFrameSvg = generateFloorFramePlanSVG(
+          state,
+          floorJoists,
+          floor.floorOpening,
+          floorJoistH,
+          getCutIdentifier,
+          true,
+          `print-floor-frame-${floor.id}`
+        );
+
         joistsTableHtml = `
-          <h4 style="margin-top: 12px; margin-bottom: 6px; color: #555;">Floor Joists List (${floorJoists.length} pcs)</h4>
-          <table style="width: 100%; border-collapse: collapse; margin-bottom: 16px;">
-            <thead>
-              <tr style="background-color: #f2f2f2; font-size: 11px;">
-                <th style="padding: 6px; text-align: left; border: 1px solid #ddd;">Role</th>
-                <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Length</th>
-                <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Quantity</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${Object.values(groups)
-                .map(
-                  (g) => `
-                <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
-                  <td style="padding: 6px; border: 1px solid #ddd;">${g.nominal}</td>
-                  <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.length.toFixed(2)}m</td>
-                  <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.count}</td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
+          <div style="page-break-inside: avoid; border: 1px solid #ccc; padding: 14px; border-radius: 8px; margin-bottom: 16px; background-color: #fafafa;">
+            <h4 style="margin-top: 0; margin-bottom: 10px; color: #d46b00; font-size: 13px; text-transform: uppercase;">Floor Frame Plan & Joists List (${floorJoists.length} pcs)</h4>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+              <div style="flex: 1; min-width: 300px;">
+                ${floorFrameSvg}
+              </div>
+              <div style="flex: 1; min-width: 240px;">
+                <table style="width: 100%; border-collapse: collapse;">
+                  <thead>
+                    <tr style="background-color: #f2f2f2; font-size: 11px;">
+                      <th style="padding: 6px; text-align: left; border: 1px solid #ddd;">Role</th>
+                      <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Length</th>
+                      <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Quantity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${Object.values(groups)
+                      .map(
+                        (g) => `
+                      <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
+                        <td style="padding: 6px; border: 1px solid #ddd;">${g.nominal}</td>
+                        <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.length.toFixed(2)}m</td>
+                        <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.count}</td>
+                      </tr>
+                    `
+                      )
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         `;
       }
 
@@ -418,7 +441,74 @@ export function exportBlueprintToPrintWindow(
     })
     .join('');
 
-  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId);
+  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId && m.id.startsWith('roof-'));
+  const roofFloorJoists = isRoofFloorEnabled(state.roof)
+    ? framing.filter((m) => m.floorId === 'floor-roof')
+    : [];
+  let roofFloorHtml = '';
+  if (roofFloorJoists.length > 0) {
+    const rfGroups: Record<string, { nominal: string; length: number; count: number }> = {};
+    roofFloorJoists.forEach((j) => {
+      const len = Math.max(j.size[0], j.size[1], j.size[2]);
+      const nominal = j.id.includes('rim')
+        ? 'Rim Joist'
+        : j.id.includes('trimmer')
+          ? 'Opening Trimmer'
+          : j.id.includes('header')
+            ? 'Hatch Header'
+            : j.id.includes('blocking')
+              ? 'Floor Blocking'
+              : 'Floor Joist';
+      const key = `${nominal}-${len.toFixed(2)}`;
+      if (!rfGroups[key]) rfGroups[key] = { nominal, length: len, count: 0 };
+      rfGroups[key].count++;
+    });
+    const rfJoistH = getFloorJoistHeightAtLevel(storeFloors.length, storeFloors, state.roof, structuralConfig);
+    const roofFloorSvg = generateFloorFramePlanSVG(
+      state,
+      roofFloorJoists,
+      state.roof.roofOpening,
+      rfJoistH,
+      getCutIdentifier,
+      true,
+      'print-roof-floor-frame'
+    );
+    roofFloorHtml = `
+      <div style="border-top: 2px solid #333; padding-top: 16px; margin-top: 24px; page-break-inside: avoid;">
+        <h3 style="color: #222; text-transform: uppercase; margin-bottom: 10px; font-size: 16px;">Roof Floor Frame (Attic) — Top-Down Plan</h3>
+        <div style="display: flex; gap: 16px; flex-wrap: wrap; border: 1px solid #ccc; padding: 14px; border-radius: 8px; background: #fafafa;">
+          <div style="flex: 1; min-width: 300px;">
+            ${roofFloorSvg}
+          </div>
+          <div style="flex: 1; min-width: 240px;">
+            <table style="width: 100%; border-collapse: collapse;">
+              <thead>
+                <tr style="background-color: #f2f2f2; font-size: 11px;">
+                  <th style="padding: 6px; text-align: left; border: 1px solid #ddd;">Role</th>
+                  <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Length</th>
+                  <th style="padding: 6px; text-align: right; border: 1px solid #ddd;">Quantity</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${Object.values(rfGroups)
+                  .map(
+                    (g) => `
+                  <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
+                    <td style="padding: 6px; border: 1px solid #ddd;">${g.nominal}</td>
+                    <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.length.toFixed(2)}m</td>
+                    <td style="padding: 6px; text-align: right; border: 1px solid #ddd;">${g.count}</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   let roofHtml = '';
   if (roofMembers.length > 0) {
     const roofGroups: Record<string, { nominal: string; role: string; length: number; count: number }> = {};
@@ -473,7 +563,7 @@ export function exportBlueprintToPrintWindow(
             ${roofSectionSvg}
           </div>
           <div style="border: 1px solid #ccc; border-radius: 6px; padding: 10px; background: #fafafa;">
-            <div style="font-size: 11px; font-weight: 700; color: #d46b00; margin-bottom: 6px; text-transform: uppercase;">Top-Down Rafter & Blocking Layout</div>
+            <div style="font-size: 11px; font-weight: 700; color: #d46b00; margin-bottom: 6px; text-transform: uppercase;">Top-Down Roof (Rafters & Blocking)</div>
             ${roofPlanSvg}
           </div>
         </div>
@@ -595,10 +685,11 @@ export function exportBlueprintToPrintWindow(
       <div class="page-break"></div>
 
       <section style="margin-bottom: 30px;">
-        <h2 style="color: #222; text-transform: uppercase; font-size: 18px; margin-bottom: 16px;">Detailed Wall Assembly Blueprint</h2>
+        <h2 style="color: #222; text-transform: uppercase; font-size: 18px; margin-bottom: 16px;">Detailed Floor & Wall Assembly Blueprint</h2>
         ${floorsHtml}
       </section>
 
+      ${roofFloorHtml}
       ${roofHtml}
     </body>
     </html>

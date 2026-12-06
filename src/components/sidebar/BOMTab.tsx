@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { useProjectStore } from '../../store';
 import { generateFraming, FramingMember } from '../../utils/framingEngine';
-import { getFloorBaseElevation, getFloorHeight, getWallDisplayTitle, getWallLength } from '../../utils/wallGeometry';
+import {
+  getFloorBaseElevation,
+  getFloorHeight,
+  getFloorJoistHeightAtLevel,
+  getWallDisplayTitle,
+  getWallLength,
+  isRoofFloorEnabled,
+} from '../../utils/wallGeometry';
 import {
   AnyWall,
   countProjectOpenings,
@@ -10,6 +17,7 @@ import {
 import { exportBlueprintToPrintWindow } from './bom/blueprintExport';
 import WallDrawing from './bom/WallDrawing';
 import RoofDrawing from './bom/RoofDrawing';
+import FloorDrawing from './bom/FloorDrawing';
 import {
   GlobalBOMTable,
   WallFramingCutList,
@@ -362,6 +370,15 @@ export default function BOMTab() {
                             </div>
                             {isExpanded && (
                               <div style={{ padding: '10px', backgroundColor: '#151515' }}>
+                                <FloorDrawing
+                                  title={floor.level === 0 ? 'Ground Floor Frame' : `Floor ${floor.level + 1} Frame`}
+                                  floorKey={floor.id}
+                                  state={state}
+                                  floorMembers={floorJoists}
+                                  opening={floor.floorOpening}
+                                  joistHeight={getFloorJoistHeightAtLevel(floor.level, floors, state.roof, state.structuralConfig)}
+                                  getCutIdentifier={getCutIdentifier}
+                                />
                                 <JoistsCutList joists={floorJoists} getCutIdentifier={getCutIdentifier} />
                               </div>
                             )}
@@ -475,13 +492,18 @@ export default function BOMTab() {
                   );
                 })}
 
-                {/* Roof Framing */}
+                {/* Roof Framing & Roof Floor Frame */}
                 {(() => {
-                  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId);
-                  if (roofMembers.length === 0) return null;
+                  const roofMembers = framing.filter((m) => !m.floorId && !m.wallId && m.id.startsWith('roof-'));
+                  const roofFloorJoists = isRoofFloorEnabled(state.roof)
+                    ? framing.filter((m) => m.floorId === 'floor-roof')
+                    : [];
+                  if (roofMembers.length === 0 && roofFloorJoists.length === 0) return null;
 
                   const isRoofSelected = selectedType === 'roof' && selectedId === 'roof';
                   const isExpanded = Boolean(expandedWalls['roof-framing']) || isRoofSelected;
+                  const isRoofFloorSelected = selectedType === 'floor' && selectedId === 'floor-roof';
+                  const isRoofFloorExpanded = Boolean(expandedWalls['floor-roof-joists']) || isRoofFloorSelected;
 
                   return (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -499,52 +521,108 @@ export default function BOMTab() {
                         Roof Framing
                       </div>
 
-                      <div
-                        style={{
-                          backgroundColor: isRoofSelected ? '#26211a' : '#1e1e1e',
-                          borderRadius: '6px',
-                          border: isRoofSelected ? '1px solid #ff8c00' : '1px solid #333',
-                          boxShadow: isRoofSelected ? '0 0 8px rgba(255, 140, 0, 0.2)' : 'none',
-                          overflow: 'hidden',
-                        }}
-                      >
+                      {roofFloorJoists.length > 0 && (
                         <div
-                          onClick={() => toggleSelectableSection('roof-framing', 'roof', 'roof', isRoofSelected)}
                           style={{
-                            padding: '10px 12px',
-                            backgroundColor: isRoofSelected ? '#3a2d1d' : '#2a2a2a',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            justifySelf: 'stretch',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            width: '100%',
-                            boxSizing: 'border-box',
+                            backgroundColor: isRoofFloorSelected ? '#26211a' : '#1e1e1e',
+                            borderRadius: '6px',
+                            border: isRoofFloorSelected ? '1px solid #ff8c00' : '1px solid #333',
+                            boxShadow: isRoofFloorSelected ? '0 0 8px rgba(255, 140, 0, 0.2)' : 'none',
+                            overflow: 'hidden',
                           }}
                         >
-                          <div>
-                            <strong style={{ fontSize: '11px', color: isRoofSelected ? '#ff8c00' : '#eee' }}>
-                              Roof Truss & Rafters
-                            </strong>
-                            <span style={{ fontSize: '10px', color: '#888', marginLeft: '8px' }}>
-                              ({roofMembers.length} pcs)
+                          <div
+                            onClick={() => toggleSelectableSection('floor-roof-joists', 'floor-roof', 'floor', isRoofFloorSelected)}
+                            style={{
+                              padding: '10px 12px',
+                              backgroundColor: isRoofFloorSelected ? '#3a2d1d' : '#2a2a2a',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifySelf: 'stretch',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              width: '100%',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <div>
+                              <strong style={{ fontSize: '11px', color: isRoofFloorSelected ? '#ff8c00' : '#eee' }}>
+                                Roof Floor Frame (Attic)
+                              </strong>
+                              <span style={{ fontSize: '10px', color: '#888', marginLeft: '8px' }}>
+                                ({roofFloorJoists.length} pcs)
+                              </span>
+                            </div>
+                            <span style={{ fontSize: '10px', color: '#ff8c00' }}>
+                              {isRoofFloorExpanded ? '▲ Collapse' : '▼ Expand'}
                             </span>
                           </div>
-                          <span style={{ fontSize: '10px', color: '#ff8c00' }}>
-                            {isExpanded ? '▲ Collapse' : '▼ Expand'}
-                          </span>
+                          {isRoofFloorExpanded && (
+                            <div style={{ padding: '10px', backgroundColor: '#151515' }}>
+                              <FloorDrawing
+                                title="Roof Floor Frame"
+                                floorKey="floor-roof"
+                                state={state}
+                                floorMembers={roofFloorJoists}
+                                opening={state.roof.roofOpening}
+                                joistHeight={getFloorJoistHeightAtLevel(floors.length, floors, state.roof, state.structuralConfig)}
+                                getCutIdentifier={getCutIdentifier}
+                              />
+                              <JoistsCutList joists={roofFloorJoists} getCutIdentifier={getCutIdentifier} />
+                            </div>
+                          )}
                         </div>
-                        {isExpanded && (
-                          <div style={{ padding: '10px', backgroundColor: '#151515' }}>
-                            <RoofDrawing
-                              state={state}
-                              roofMembers={roofMembers}
-                              getCutIdentifier={getCutIdentifier}
-                            />
-                            <RoofCutList roofMembers={roofMembers} getCutIdentifier={getCutIdentifier} />
+                      )}
+
+                      {roofMembers.length > 0 && (
+                        <div
+                          style={{
+                            backgroundColor: isRoofSelected ? '#26211a' : '#1e1e1e',
+                            borderRadius: '6px',
+                            border: isRoofSelected ? '1px solid #ff8c00' : '1px solid #333',
+                            boxShadow: isRoofSelected ? '0 0 8px rgba(255, 140, 0, 0.2)' : 'none',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <div
+                            onClick={() => toggleSelectableSection('roof-framing', 'roof', 'roof', isRoofSelected)}
+                            style={{
+                              padding: '10px 12px',
+                              backgroundColor: isRoofSelected ? '#3a2d1d' : '#2a2a2a',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifySelf: 'stretch',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              width: '100%',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <div>
+                              <strong style={{ fontSize: '11px', color: isRoofSelected ? '#ff8c00' : '#eee' }}>
+                                Roof Truss & Rafters
+                              </strong>
+                              <span style={{ fontSize: '10px', color: '#888', marginLeft: '8px' }}>
+                                ({roofMembers.length} pcs)
+                              </span>
+                            </div>
+                            <span style={{ fontSize: '10px', color: '#ff8c00' }}>
+                              {isExpanded ? '▲ Collapse' : '▼ Expand'}
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          {isExpanded && (
+                            <div style={{ padding: '10px', backgroundColor: '#151515' }}>
+                              <RoofDrawing
+                                state={state}
+                                roofMembers={roofMembers}
+                                roofFloorMembers={roofFloorJoists}
+                                getCutIdentifier={getCutIdentifier}
+                              />
+                              <RoofCutList roofMembers={roofMembers} getCutIdentifier={getCutIdentifier} />
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
