@@ -17,6 +17,22 @@ export const DEFAULT_JOIST_HEIGHT = 0.14;
 export const JOIST_HEIGHT = DEFAULT_JOIST_HEIGHT;
 export const HEADER_THICKNESS = 0.14;
 export const DEFAULT_LUMBER_THICKNESS = 0.04;
+export const DEFAULT_WALL_LAYERS: WallLayersConfig = { outer: 0.02, middle: 0.10, inner: 0.03 };
+
+/**
+ * Single source of truth for outer structural wall thickness, derived from `wallLayers`.
+ * Accepts either a ProjectState-like object containing `wallLayers` or a `WallLayersConfig` directly.
+ */
+export function getOuterWallThickness(
+  source: { wallLayers?: WallLayersConfig | null } | WallLayersConfig | null | undefined
+): number {
+  const layers =
+    source && 'wallLayers' in source
+      ? source.wallLayers ?? DEFAULT_WALL_LAYERS
+      : (source as WallLayersConfig | null | undefined) ?? DEFAULT_WALL_LAYERS;
+  const sum = (layers.outer ?? 0) + (layers.middle ?? 0) + (layers.inner ?? 0);
+  return sum > 0.01 ? sum : 0.15;
+}
 
 export const DEFAULT_ROOF_COVERS: Required<RoofCoversConfig> = {
   soffitMaterial: 'decking',
@@ -398,7 +414,8 @@ export function getOuterWallHeightBounds(
   dimensions: Dimensions,
   roof: RoofConfig,
   floorHeight?: number,
-  joistHeight = JOIST_HEIGHT
+  joistHeight = JOIST_HEIGHT,
+  outerWallThicknessOverride?: number
 ): WallHeightBounds {
   const isTopFloor = floorLevel === totalFloors - 1;
   const hasRoofFloor = isRoofFloorEnabled(roof);
@@ -407,6 +424,7 @@ export function getOuterWallHeightBounds(
   const effectiveFloorHeight = floorHeight ?? dimensions.heightPerFloor;
   const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, effectiveFloorHeight, hasRoofFloor, joistHeight);
   const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
+  const effectiveWallThickness = outerWallThicknessOverride ?? wall.thickness;
 
   let wallBaseHeight = baseHeight;
   let hLeft = baseHeight;
@@ -427,7 +445,7 @@ export function getOuterWallHeightBounds(
       hLeft = wallBaseHeight;
       hRight = wallBaseHeight;
     } else if (wall.id === 'wall-front' || wall.id === 'wall-back') {
-      const hl = roofSeatBase + (dimensions.width + wall.thickness) * Math.tan(angleRad);
+      const hl = roofSeatBase + (dimensions.width + effectiveWallThickness) * Math.tan(angleRad);
       const hr = roofSeatBase;
       const isBack = wall.id === 'wall-back';
       hLeft = isBack ? hr : hl;
@@ -437,7 +455,7 @@ export function getOuterWallHeightBounds(
   } else if (isTopFloor && !isFlatRoof && !hasRoofFloor) {
     // Saddle roof with attic floor disabled: gable walls peak in the center up to the rafters
     if (wall.id === 'wall-front' || wall.id === 'wall-back') {
-      const halfGableW = dimensions.width / 2 + wall.thickness * 0.5;
+      const halfGableW = dimensions.width / 2 + effectiveWallThickness * 0.5;
       hLeft = effectiveFloorHeight;
       hRight = effectiveFloorHeight;
       hPeak = effectiveFloorHeight + halfGableW * Math.tan(angleRad);

@@ -1,6 +1,6 @@
 import { ProjectState, RoofConfig, RoofCoversConfig, UIState } from '../../types';
 import { FramingMember } from '../framingEngine';
-import { getTotalBuildingWallHeight, isRoofFloorEnabled, resolveRoofCovers } from '../wallGeometry';
+import { getOuterWallThickness, getTotalBuildingWallHeight, isRoofFloorEnabled, resolveRoofCovers } from '../wallGeometry';
 
 export const RAFTER_THICKNESS = 0.04;
 export const RAFTER_HEIGHT = 0.14; // 2x6 rafters
@@ -287,7 +287,8 @@ export interface RoofExteriorPlacement {
  * placement so `solid` and `sheathing` views share identical geometry without shifting.
  */
 export function computeRoofEnvelope(
-  state: Pick<ProjectState, 'dimensions' | 'floors' | 'roof' | 'topCover' | 'roofCovers' | 'structuralConfig'>
+  state: Pick<ProjectState, 'dimensions' | 'floors' | 'roof' | 'topCover' | 'roofCovers' | 'structuralConfig'> &
+    Partial<Pick<ProjectState, 'wallLayers'>>
 ): RoofEnvelopeMetrics {
   const { width, depth } = state.dimensions;
   const { overhang: eaveOverhang, inclination, type } = state.roof;
@@ -297,7 +298,7 @@ export function computeRoofEnvelope(
   const sinA = Math.sin(angleRad);
   const tanA = Math.tan(angleRad);
 
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const wallThickness = getOuterWallThickness(state);
   const roofCovers = resolveRoofCovers(state.roofCovers);
   const sheetT = state.topCover.sheetingMaterial !== 'none' ? (state.topCover.sheetingThickness || 0.015) : 0;
   const roofLayerHeight = RAFTER_HEIGHT + sheetT;
@@ -517,7 +518,7 @@ export function generateRoof(state: ProjectState): FramingMember[] {
   const tanA = Math.tan(angleRad);
   const cosA = Math.cos(angleRad);
 
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const wallThickness = getOuterWallThickness(state);
   const halfGableWidth = width / 2 + wallThickness * 0.5;
   const roofCovers = state.roofCovers || { gableMaterial: 'none', gableThickness: 0.02 };
   const gableThickness = roofCovers.gableMaterial !== 'none' ? roofCovers.gableThickness : 0;

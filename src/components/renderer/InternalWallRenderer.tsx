@@ -15,6 +15,7 @@ import {
   getFloorWallBaseHeight,
   getInternalWallThickness,
   getJoistHeightAboveFloor,
+  getOuterWallThickness,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
   subtractOpeningsFromRect,
@@ -35,6 +36,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
   const roof = useProjectStore((state) => state.roof);
+  const wallLayers = useProjectStore((state) => state.wallLayers);
   const uiState = useProjectStore((state) => state.uiState);
   const wallCovers = useProjectStore((state) => state.wallCovers);
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
@@ -68,7 +70,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const isTopFloor = level === totalFloors - 1;
   const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
   const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, floorHeight, hasRoofFloor, joistHeight);
-  const outerWallThickness = floors[level]?.walls[0]?.thickness ?? 0.15;
+  const outerWallThickness = getOuterWallThickness(wallLayers);
   const ux = dx / length;
 
   const getWallHeightAt = (lx: number): number => {

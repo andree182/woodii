@@ -6,6 +6,7 @@ import {
   getFloorWallBaseHeight,
   getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
+  getOuterWallThickness,
   getWallDisplayTitle,
   getWallLength,
   isRoofFloorEnabled,
@@ -238,6 +239,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     const isTopFloor = floor.level === totalFloors - 1;
     const floorHeight = getFloorHeight(floor, state.dimensions);
     const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
+    const outerWallThickness = getOuterWallThickness(state);
     // External walls
     floor.walls.forEach((wall) => {
       const wallLength = getWallLength(wall);
@@ -248,7 +250,8 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
         state.dimensions,
         state.roof,
         floorHeight,
-        joistHeight
+        joistHeight,
+        outerWallThickness
       );
       let wallHeight = (bounds.hLeft + bounds.hRight) / 2;
       if (bounds.isGablePeaked && bounds.hPeak !== undefined) {

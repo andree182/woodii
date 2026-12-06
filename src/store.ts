@@ -35,6 +35,7 @@ import {
   getInternalWallThickness,
   getJoistHeightAboveFloor,
   getOuterWallHeightAt,
+  getOuterWallThickness,
   getRoofUndersideLocalHeight,
   getWallLength,
   isPointOnStructuralWall,
@@ -718,7 +719,7 @@ export const useProjectStore = create<ProjectStore>()(
                         totalFloors,
                         state.dimensions,
                         state.roof,
-                        floor.walls[0]?.thickness ?? 0.15,
+                        getOuterWallThickness(state),
                         floorH,
                         joistHeight
                       )
@@ -766,7 +767,7 @@ export const useProjectStore = create<ProjectStore>()(
                 totalFloors,
                 state.dimensions,
                 state.roof,
-                floor.walls[0]?.thickness ?? 0.15,
+                getOuterWallThickness(state),
                 floorH,
                 joistHeight
               );
@@ -1042,7 +1043,7 @@ export const useProjectStore = create<ProjectStore>()(
                 totalFloors,
                 state.dimensions,
                 state.roof,
-                foundFloor.walls[0]?.thickness ?? 0.15,
+                getOuterWallThickness(state),
                 floorH,
                 joistHeight
               )
@@ -1222,16 +1223,26 @@ export const useProjectStore = create<ProjectStore>()(
 
       loadProject: (project) => set((state) => {
         if (!project || !project.dimensions || !project.floors) return {};
+        const resolvedDims = { ...INITIAL_PROJECT_STATE.dimensions, ...project.dimensions };
+        const resolvedWallLayers = project.wallLayers || INITIAL_PROJECT_STATE.wallLayers;
+        const normalizedOuterThickness = getOuterWallThickness(resolvedWallLayers);
+        const normalizedFloors = project.floors.map((floor) => {
+          const syncedWalls = floor.walls.map((w) => ({ ...w, thickness: normalizedOuterThickness }));
+          return {
+            ...floor,
+            walls: recalculateWallCoordinates(resolvedDims.width, resolvedDims.depth, syncedWalls),
+          };
+        });
         return {
           buildingType: project.buildingType || state.buildingType,
-          dimensions: { ...INITIAL_PROJECT_STATE.dimensions, ...project.dimensions },
+          dimensions: resolvedDims,
           roof: {
             ...INITIAL_PROJECT_STATE.roof,
             ...(project.roof || {}),
             roofOpening: project.roof?.roofOpening,
           },
           foundation: project.foundation || INITIAL_PROJECT_STATE.foundation,
-          wallLayers: project.wallLayers || INITIAL_PROJECT_STATE.wallLayers,
+          wallLayers: resolvedWallLayers,
           wallPreset: project.wallPreset || INITIAL_PROJECT_STATE.wallPreset,
           structuralConfig: {
             ...INITIAL_PROJECT_STATE.structuralConfig,
@@ -1252,7 +1263,7 @@ export const useProjectStore = create<ProjectStore>()(
           insulation: project.insulation
             ? { ...DEFAULT_INSULATION_CONFIG, ...project.insulation }
             : DEFAULT_INSULATION_CONFIG,
-          floors: project.floors,
+          floors: normalizedFloors,
           uiState: { ...state.uiState, selectedId: null, selectedType: null },
         };
       }),

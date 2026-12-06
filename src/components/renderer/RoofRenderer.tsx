@@ -44,6 +44,7 @@ export default function RoofRenderer() {
     dimensions,
     floors,
     roof,
+    wallLayers,
     topCover,
     roofCovers,
     structuralConfig,

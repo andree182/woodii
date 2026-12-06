@@ -5,7 +5,7 @@ import {
   RAFTER_THICKNESS,
   getGableOverhang,
 } from '../../../utils/framing/roofGenerator';
-import { getTotalBuildingWallHeight } from '../../../utils/wallGeometry';
+import { getOuterWallThickness, getTotalBuildingWallHeight } from '../../../utils/wallGeometry';
 
 export interface RafterCutDetails {
   pitchDeg: number;
@@ -60,7 +60,7 @@ export function computeRoofCutSummary(
   const angleRad = (inclination * Math.PI) / 180;
   const tanA = Math.tan(angleRad);
   const cosA = Math.cos(angleRad) || 1;
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const wallThickness = getOuterWallThickness(state);
   const halfGableW = width / 2 + wallThickness * 0.5;
   const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
 
@@ -283,7 +283,7 @@ export function generateRoofCrossSectionSVG(
   const { width } = state.dimensions;
   const { inclination, overhang: eaveOverhang } = state.roof;
   const angleRad = (inclination * Math.PI) / 180;
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const wallThickness = getOuterWallThickness(state);
   const halfGableW = width / 2 + wallThickness * 0.5;
   const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
 
@@ -523,7 +523,7 @@ export function generateRoofPlanSVG(
   const gableOverhang = getGableOverhang(state.roof);
   const angleRad = (inclination * Math.PI) / 180;
   const cosA = Math.cos(angleRad) || 1;
-  const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
+  const wallThickness = getOuterWallThickness(state);
   const halfGableW = width / 2 + wallThickness * 0.5;
   const halfRoofW =
     type === 'flat'

@@ -14,6 +14,7 @@ import {
   getJoistHeightAboveFloor,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
+  getOuterWallThickness,
   isRoofFloorEnabled,
   subtractOpeningsFromRect,
 } from '../../utils/wallGeometry';
@@ -66,7 +67,8 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const wallId = `${floorId}-${wall.id}`;
   const isTopFloor = level === totalFloors - 1;
   const hasRoofFloor = isRoofFloorEnabled(roof);
-  const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof, floorHeight, joistHeight);
+  const outerWallThickness = getOuterWallThickness(wallLayers);
+  const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof, floorHeight, joistHeight, outerWallThickness);
   const customHeight = bounds.wallBaseHeight;
   const maxSurfaceHeight = Math.max(
     bounds.wallBaseHeight,

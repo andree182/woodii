@@ -6,6 +6,7 @@ import {
   getFloorBaseElevation,
   getFloorHeight,
   getFloorJoistHeightAtLevel,
+  getOuterWallThickness,
   getWallLength,
   isRoofFloorEnabled,
   resolveRoofCovers,
@@ -22,6 +23,7 @@ export default function SelectionTab() {
   const {
     dimensions,
     roof,
+    wallLayers,
     selectedId,
     selectedType,
     floors,
@@ -46,6 +48,7 @@ export default function SelectionTab() {
     useShallow((state) => ({
       dimensions: state.dimensions,
       roof: state.roof,
+      wallLayers: state.wallLayers,
       selectedId: state.uiState.selectedId,
       selectedType: state.uiState.selectedType,
       floors: state.floors,
@@ -976,7 +979,7 @@ export default function SelectionTab() {
                 </div>
 
                 {(() => {
-                  const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
+                  const wallThickness = getOuterWallThickness(wallLayers);
                   const halfGableWidth = dimensions.width / 2 + wallThickness * 0.5;
                   const angleRad = (roof.inclination * Math.PI) / 180;
                   const spec = computeCollarTieSpec(

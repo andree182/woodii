@@ -10,6 +10,7 @@ import {
   getInteriorRoomBounds,
   getJoistHeightAboveFloor,
   getOuterWallHeightBounds,
+  getOuterWallThickness,
   getRoofUndersideLocalHeight,
   isRoofFloorEnabled,
 } from '../wallGeometry';
@@ -523,7 +524,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
     const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
     const wallYOffset = getFloorBaseElevation(state.floors, floor.level, state.dimensions, state.structuralConfig);
     const floorInternalWalls = floor.internalWalls || [];
-    const outerWallThickness = floor.walls[0]?.thickness ?? outer + middle + inner;
+    const outerWallThickness = getOuterWallThickness(state);
 
     // External walls
     floor.walls.forEach((wall) => {
@@ -535,7 +536,8 @@ export function generateWalls(state: ProjectState): FramingMember[] {
         state.dimensions,
         state.roof,
         floorHeight,
-        joistHeight
+        joistHeight,
+        outerWallThickness
       );
 
       let frameStart = 0;
