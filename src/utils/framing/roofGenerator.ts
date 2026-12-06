@@ -96,7 +96,7 @@ export function computeShingleRows(
   const rows: ShingleRowPlacement[] = [];
 
   // Maximum downhill local X at the eave plumb cut so no corner overhangs past the roof eave
-  const eaveTopY = baseHeight + SHINGLE_THICKNESS + (pieceHeight / 2) * Math.sin(tiltAngle);
+  const eaveTopY = baseHeight + SHINGLE_THICKNESS + pieceHeight * Math.sin(tiltAngle);
   const xMaxEave = slopeLength - eaveTopY * tanA;
 
   // Minimum uphill local X at the ridge plumb cut so bottom-uphill corner never crosses X_world = 0

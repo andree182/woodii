@@ -1,5 +1,6 @@
 import { useProjectStore } from '../../store';
-import { ProjectState, SideCoverConfig } from '../../types';
+import { InsulationConfig, ProjectState, SideCoverConfig } from '../../types';
+import { DEFAULT_INSULATION_CONFIG } from '../../utils/wallGeometry';
 
 export default function GlobalTab() {
   const {
@@ -10,6 +11,7 @@ export default function GlobalTab() {
     structuralConfig,
     floors,
     wallCovers,
+    insulation: rawInsulation,
 
     setDimensions,
     setFoundationConfig,
@@ -17,10 +19,13 @@ export default function GlobalTab() {
     setWallPreset,
     setStructuralConfig,
     setWallCoversConfig,
+    setInsulationConfig,
     addFloor,
     removeLastFloor,
     resetProject,
   } = useProjectStore();
+
+  const insulation = { ...DEFAULT_INSULATION_CONFIG, ...(rawInsulation || {}) };
 
   const handleDimensionChange = (key: 'width' | 'depth' | 'heightPerFloor', val: number) => {
     if (val > 0) {
@@ -416,6 +421,99 @@ export default function GlobalTab() {
             </div>
           </div>
           
+        </div>
+      </section>
+
+      {/* Thermal & Acoustic Insulation Config */}
+      <section>
+        <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', textTransform: 'uppercase', color: '#ff8c00', letterSpacing: '0.05em' }}>Insulation (Rockwool / Wool)</h3>
+        <div style={{ backgroundColor: '#1a1a1a', padding: '12px', borderRadius: '6px', border: '1px solid #333', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '10px', color: '#888', marginBottom: '2px' }}>Insulation Material</label>
+            <select
+              value={insulation.material}
+              onChange={(e) => {
+                const material = e.target.value as InsulationConfig['material'];
+                if (material === 'rockwool') {
+                  setInsulationConfig({ material, sheetWidth: 0.6, sheetLength: 1.0, sheetsPerPack: 6 });
+                } else if (material === 'glasswool') {
+                  setInsulationConfig({ material, sheetWidth: 0.6, sheetLength: 1.2, sheetsPerPack: 8 });
+                } else if (material === 'wood_fiber') {
+                  setInsulationConfig({ material, sheetWidth: 0.575, sheetLength: 1.22, sheetsPerPack: 4 });
+                } else if (material === 'pir') {
+                  setInsulationConfig({ material, sheetWidth: 0.6, sheetLength: 1.2, sheetsPerPack: 6 });
+                } else {
+                  setInsulationConfig({ material });
+                }
+              }}
+              style={{ width: '100%', padding: '6px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#e0e0e0', fontSize: '11px' }}
+            >
+              <option value="rockwool">Rockwool Mineral Wool (1000x600mm)</option>
+              <option value="glasswool">Glass Wool Batts (1200x600mm)</option>
+              <option value="wood_fiber">Wood Fiber Boards (1220x575mm)</option>
+              <option value="pir">PIR Rigid Foam (1200x600mm)</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+
+          {insulation.material !== 'none' && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '9px', color: '#888', marginBottom: '2px' }}>Sheet W (m)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    value={insulation.sheetWidth}
+                    onChange={(e) => setInsulationConfig({ sheetWidth: parseFloat(e.target.value) || 0.6 })}
+                    style={{ width: '100%', padding: '5px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#fff', fontSize: '11px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '9px', color: '#888', marginBottom: '2px' }}>Sheet L (m)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    value={insulation.sheetLength}
+                    onChange={(e) => setInsulationConfig({ sheetLength: parseFloat(e.target.value) || 1.0 })}
+                    style={{ width: '100%', padding: '5px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#fff', fontSize: '11px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '9px', color: '#888', marginBottom: '2px' }}>Pcs / Pack</label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    value={insulation.sheetsPerPack}
+                    onChange={(e) => setInsulationConfig({ sheetsPerPack: Math.max(1, parseInt(e.target.value) || 1) })}
+                    style={{ width: '100%', padding: '5px', backgroundColor: '#121212', border: '1px solid #333', borderRadius: '4px', color: '#fff', fontSize: '11px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', paddingTop: '4px', borderTop: '1px solid #2a2a2a' }}>
+                {([
+                  { key: 'insulateWalls', label: 'Outer Walls' },
+                  { key: 'insulateRoof', label: 'Roof Slopes' },
+                  { key: 'insulateFloor', label: 'Ground Floor' },
+                  { key: 'insulatePartitions', label: 'Partitions' },
+                ] as const).map(({ key, label }) => (
+                  <label key={key} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10px', color: '#ccc', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={insulation[key]}
+                      onChange={(e) => setInsulationConfig({ [key]: e.target.checked })}
+                      style={{ cursor: 'pointer' }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </section>
 

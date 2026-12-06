@@ -2,6 +2,7 @@ import { ProjectState } from '../../../types';
 import { FramingMember } from '../../../utils/framingEngine';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
 import {
+  getInsulationLabel,
   getSheetingLabel,
   getSideCoverLabel,
   getWallDisplayTitle,
@@ -59,7 +60,7 @@ function generateHTMLTableForList(list: ConsolidatedBOMItem[], title: string): s
 
 function generateHTMLTableForCovers(state: ProjectState): string {
   const coversBOM = calculateCoversBOM(state);
-  const { roof, walls, totals } = coversBOM;
+  const { roof, walls, insulation, totals } = coversBOM;
   const { topCover } = state;
 
   const roofHtml = `
@@ -165,7 +166,49 @@ function generateHTMLTableForCovers(state: ProjectState): string {
     </table>
   `;
 
-  return roofHtml + wallsHtml;
+  const insulationHtml =
+    insulation.material !== 'none' && insulation.zones.length > 0
+      ? `
+    <h3 style="color: #444; font-size: 13px; text-transform: uppercase; margin-top: 20px; margin-bottom: 8px; border-left: 3px solid #ff8c00; padding-left: 8px; letter-spacing: 0.03em;">
+      Insulation Schedule — ${getInsulationLabel(insulation.material)} (${(insulation.sheetLength * 1000).toFixed(0)}×${(insulation.sheetWidth * 1000).toFixed(0)}mm, ${insulation.sheetsPerPack} pcs/pack)
+    </h3>
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px; border: 1px solid #ddd;">
+      <thead>
+        <tr style="background-color: #f2f2f2; font-size: 11px;">
+          <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Assembly Zone</th>
+          <th style="padding: 8px; text-align: right; border: 1px solid #ddd; width: 90px;">Thickness</th>
+          <th style="padding: 8px; text-align: right; border: 1px solid #ddd; width: 90px;">Net Area</th>
+          <th style="padding: 8px; text-align: right; border: 1px solid #ddd; width: 90px;">Volume</th>
+          <th style="padding: 8px; text-align: right; border: 1px solid #ddd; width: 130px;">Sheets / Packs</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${insulation.zones
+          .map(
+            (z) => `
+          <tr style="font-size: 11px;">
+            <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold;">${z.zone}</td>
+            <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${z.thicknessMm} mm</td>
+            <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${z.netArea.toFixed(2)} m²</td>
+            <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${z.volumeM3.toFixed(2)} m³</td>
+            <td style="padding: 8px; border: 1px solid #ddd; text-align: right; font-weight: bold;">${z.sheets} sheets (${z.packs} packs)</td>
+          </tr>
+        `
+          )
+          .join('')}
+        <tr style="font-size: 11px; background-color: #fafafa; font-weight: bold;">
+          <td style="padding: 8px; border: 1px solid #ddd;">Total Insulation</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">-</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${insulation.totalArea.toFixed(2)} m²</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${insulation.totalVolumeM3.toFixed(2)} m³</td>
+          <td style="padding: 8px; border: 1px solid #ddd; text-align: right;">${insulation.totalSheets} sheets (${insulation.totalPacks} packs)</td>
+        </tr>
+      </tbody>
+    </table>
+  `
+      : '';
+
+  return roofHtml + wallsHtml + insulationHtml;
 }
 
 function renderWallBlueprintBlock(

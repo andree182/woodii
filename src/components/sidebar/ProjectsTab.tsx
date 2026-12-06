@@ -20,6 +20,7 @@ export default function ProjectsTab() {
         topCover: stateObj.topCover,
         wallCovers: stateObj.wallCovers,
         roofCovers: stateObj.roofCovers,
+        insulation: stateObj.insulation,
         floors: stateObj.floors
       }, null, 2)
     );

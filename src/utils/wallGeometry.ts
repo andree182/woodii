@@ -1,5 +1,6 @@
 import {
   Dimensions,
+  InsulationConfig,
   InternalWall,
   RoofConfig,
   RoofCoversConfig,
@@ -21,6 +22,17 @@ export const DEFAULT_ROOF_COVERS: RoofCoversConfig = {
   gableMaterial: 'wood_board',
   gableThickness: 0.02,
   gableHeight: 0.18,
+};
+
+export const DEFAULT_INSULATION_CONFIG: InsulationConfig = {
+  material: 'rockwool',
+  sheetWidth: 0.6,
+  sheetLength: 1.0,
+  sheetsPerPack: 6,
+  insulateWalls: true,
+  insulateFloor: true,
+  insulateRoof: true,
+  insulatePartitions: false,
 };
 
 export interface OpeningRect {
@@ -237,6 +249,21 @@ export function getSideCoverLabel(material: string): string {
       return 'OSB Board (2500x625mm)';
     case 'plasterboard':
       return 'Plasterboard (2000x1200mm)';
+    default:
+      return 'None';
+  }
+}
+
+export function getInsulationLabel(material: string): string {
+  switch (material) {
+    case 'rockwool':
+      return 'Rockwool Mineral Wool Slabs';
+    case 'glasswool':
+      return 'Glass Wool Batts / Rolls';
+    case 'wood_fiber':
+      return 'Wood Fiber Insulation Boards';
+    case 'pir':
+      return 'PIR Rigid Foam Boards';
     default:
       return 'None';
   }

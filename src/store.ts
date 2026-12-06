@@ -16,8 +16,10 @@ import {
   TopCoverConfig,
   SideCoverConfig,
   RoofCoversConfig,
+  InsulationConfig,
 } from './types';
 import {
+  DEFAULT_INSULATION_CONFIG,
   DEFAULT_ROOF_COVERS,
   clampOpeningRect,
   clampSubObject,
@@ -280,6 +282,7 @@ interface ProjectStore extends ProjectState {
   setTopCoverConfig: (config: Partial<TopCoverConfig>) => void;
   setWallCoversConfig: (side: 'external' | 'internal', config: Partial<SideCoverConfig>) => void;
   setRoofCoversConfig: (config: Partial<RoofCoversConfig>) => void;
+  setInsulationConfig: (config: Partial<InsulationConfig>) => void;
   loadProject: (project: Partial<ProjectState>) => void;
   resetProject: () => void;
 
@@ -344,6 +347,7 @@ const INITIAL_PROJECT_STATE = {
     },
   },
   roofCovers: DEFAULT_ROOF_COVERS,
+  insulation: DEFAULT_INSULATION_CONFIG,
   uiState: {
     selectedId: null,
     selectedType: null,
@@ -405,6 +409,10 @@ export const useProjectStore = create<ProjectStore>()(
 
       setRoofCoversConfig: (config) => set((state) => ({
         roofCovers: { ...state.roofCovers, ...config }
+      })),
+
+      setInsulationConfig: (config) => set((state) => ({
+        insulation: { ...(state.insulation || DEFAULT_INSULATION_CONFIG), ...config }
       })),
 
       updateUIState: (uiUpdates) => set((state) => ({
@@ -936,6 +944,9 @@ export const useProjectStore = create<ProjectStore>()(
               }
             : state.wallCovers,
           roofCovers: project.roofCovers ? { ...state.roofCovers, ...project.roofCovers } : state.roofCovers,
+          insulation: project.insulation
+            ? { ...(state.insulation || DEFAULT_INSULATION_CONFIG), ...project.insulation }
+            : state.insulation,
           floors: project.floors,
           uiState: { ...state.uiState, selectedId: null, selectedType: null },
         };
@@ -966,6 +977,7 @@ export const useProjectStore = create<ProjectStore>()(
         topCover: state.topCover,
         wallCovers: state.wallCovers,
         roofCovers: state.roofCovers,
+        insulation: state.insulation,
         floors: state.floors,
       }),
     }

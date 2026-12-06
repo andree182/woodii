@@ -1,0 +1,267 @@
+import { describe, it, expect } from './testUtils';
+import {
+  COLLAR_TIE_HEIGHT,
+  RAFTER_HEIGHT,
+  SHINGLE_THICKNESS,
+  computeCollarTieSpec,
+  computeShingleRows,
+  generateRoof,
+} from '../roofGenerator';
+import { generateFloorJoists } from '../floorGenerator';
+import { calculateCoversBOM } from '../../coversCalculator';
+import { ProjectState } from '../../../types';
+import { createOuterWalls } from '../../../store';
+import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS } from '../../wallGeometry';
+
+function makeState(overrides?: Partial<ProjectState>): ProjectState {
+  const dimensions = overrides?.dimensions ?? { width: 4.0, depth: 3.0, heightPerFloor: 2.4 };
+  const wallLayers = overrides?.wallLayers ?? { outer: 0.02, middle: 0.10, inner: 0.03 };
+  const thickness = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+
+  return {
+    buildingType: 'garden_saddle',
+    dimensions,
+    floors: [
+      {
+        id: 'floor-0',
+        level: 0,
+        walls: createOuterWalls(dimensions.width, dimensions.depth, thickness, 0),
+        internalWalls: [],
+      },
+    ],
+    roof: {
+      type: 'saddle',
+      inclination: 25,
+      overhang: 0.3,
+      gableOverhang: 0.3,
+      collarTieHeight: 0.6,
+      thickness: 0.2,
+      constructionWidth: 0.1,
+    },
+    foundation: { type: 'slab' },
+    wallLayers,
+    wallPreset: 'custom',
+    structuralConfig: { wallBlocking: false, floorBlocking: true, showDimensionsOnDrag: true },
+    topCover: {
+      material: 'shingles',
+      width: 1.0,
+      height: 0.33,
+      visibleWidth: 1.0,
+      visibleHeight: 0.145,
+      sheetingMaterial: 'osb_1250',
+      sheetingThickness: 0.015,
+    },
+    wallCovers: {
+      external: { material: 'rhombus', width: 0.09, length: 4.0, thickness: 0.02, gap: 0.01 },
+      internal: { material: 'osb_1250', width: 1.25, length: 2.5, thickness: 0.012 },
+    },
+    roofCovers: DEFAULT_ROOF_COVERS,
+    insulation: DEFAULT_INSULATION_CONFIG,
+    uiState: {
+      selectedId: null,
+      selectedType: null,
+      seeThroughMode: 'solid',
+      currentFloorView: -1,
+      isDragging: false,
+      draggedId: null,
+      draggedType: null,
+    },
+    ...overrides,
+  };
+}
+
+describe('Issues Verification Suite', () => {
+  it('Issue 1: supports independent eave (X) and gable (Z) roof overhangs', () => {
+    const base = makeState();
+    base.roof = { ...base.roof, overhang: 0.6, gableOverhang: 0.15 };
+
+    const members = generateRoof(base);
+    const ridge = members.find((m) => m.id === 'roof-ridge-beam')!;
+    const rightRafter = members.find((m) => m.id.includes('roof-rafter-saddle-right'))!;
+
+    const gableT = base.roofCovers.gableThickness;
+    const expectedRidgeLen = base.dimensions.depth + 0.15 * 2 - gableT * 2;
+    expect(ridge.size[2]).toBeCloseTo(expectedRidgeLen, 4);
+
+    const angleRad = (25 * Math.PI) / 180;
+    const halfGableW = base.dimensions.width / 2 + 0.15 * 0.5;
+    const expectedSlopeLen = (halfGableW + 0.6 - 0.02) / Math.cos(angleRad);
+    expect(rightRafter.size[0]).toBeCloseTo(expectedSlopeLen, 4);
+  });
+
+  it('Issues 2 & 3: shingles never cross ridge X=0 or overhang past roof eave plumb cut', () => {
+    const wallThickness = 0.15;
+    const halfGableW = 4.0 / 2 + wallThickness / 2;
+    const eaveOverhang = 0.35;
+    const halfRoofW = halfGableW + eaveOverhang;
+
+    for (const deg of [10, 25, 40]) {
+      const angleRad = (deg * Math.PI) / 180;
+      const slopeL = halfRoofW / Math.cos(angleRad);
+
+      for (const baseHeight of [0.14 + 0.2, 0.14 + 0.015]) {
+        const rows = computeShingleRows(slopeL, baseHeight, angleRad, 0.33, 0.145, false);
+        expect(rows.length).toBeGreaterThan(2);
+
+        for (const row of rows) {
+          const halfH = row.lengthAlongSlope / 2;
+          const halfT = SHINGLE_THICKNESS / 2;
+          const cosT = Math.cos(row.tiltAngle);
+          const sinT = Math.sin(row.tiltAngle);
+
+          // Check all 4 local corners of the shingle box in world coordinates on right slope
+          const localCorners: [number, number][] = [
+            [-halfH, -halfT],
+            [-halfH, halfT],
+            [halfH, -halfT],
+            [halfH, halfT],
+          ];
+
+          for (const [dx, dy] of localCorners) {
+            const lx = row.centerX + dx * cosT - dy * sinT;
+            const ly = row.centerY + dx * sinT + dy * cosT;
+            // Right slope world X: lx * cos(angleRad) + ly * sin(angleRad)
+            const worldX = lx * Math.cos(angleRad) + ly * Math.sin(angleRad);
+
+            if (worldX < -0.001) {
+              throw new Error(`Ridge crossing at ${deg}° row ${row.rowIndex}: worldX=${worldX}`);
+            }
+            if (worldX > halfRoofW + 0.001) {
+              throw new Error(`Eave overhang at ${deg}° row ${row.rowIndex}: worldX=${worldX} > ${halfRoofW}`);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('Issues 4 & 5: collar ties have full rafter overlap, respect custom height, and never stick out below 13°', () => {
+    const halfGableW = 4.0 / 2 + 0.15 / 2;
+
+    // 1. Standard 25° pitch: collar tie must extend into the rafter body (>= 10cm overlap) without protruding
+    for (const deg of [5, 10, 12, 13, 20, 25, 40]) {
+      const angleRad = (deg * Math.PI) / 180;
+      const spec = computeCollarTieSpec(halfGableW, angleRad, 0.6);
+      expect(spec).toBeDefined();
+
+      const halfSpan = spec!.collarWidth / 2;
+      const tieTopY = spec!.heightAbovePlate + COLLAR_TIE_HEIGHT / 2;
+      const rafterTopAtEnd = (halfGableW - halfSpan) * Math.tan(angleRad) + RAFTER_HEIGHT / Math.cos(angleRad);
+      const rafterInnerX = halfGableW - spec!.heightAbovePlate / Math.tan(angleRad);
+
+      // Must NOT protrude through the roof top plane
+      if (tieTopY > rafterTopAtEnd + 0.0001) {
+        throw new Error(`Collar tie protrudes through roof at ${deg}°: tieTopY=${tieTopY} > rafterTop=${rafterTopAtEnd}`);
+      }
+      // Must NOT protrude past outer wall
+      if (halfSpan > halfGableW + 0.0001) {
+        throw new Error(`Collar tie exceeds wall width at ${deg}°`);
+      }
+      // Must overlap onto each rafter so it can actually be nailed/bolted
+      const overlap = halfSpan - rafterInnerX;
+      expect(overlap).toBeGreaterThan(0.08);
+    }
+
+    // 2. Low pitch (< 13°): requested 0.6m must be automatically clamped down inside attic
+    const lowPitchSpec = computeCollarTieSpec(halfGableW, (10 * Math.PI) / 180, 0.6)!;
+    expect(lowPitchSpec.heightAbovePlate).toBeCloseTo(lowPitchSpec.maxValidHeight, 4);
+    if (lowPitchSpec.heightAbovePlate >= 0.4) {
+      throw new Error(`Expected low-pitch collar tie height < 0.4m, got ${lowPitchSpec.heightAbovePlate}`);
+    }
+
+    // 3. Custom collarTieHeight in generateRoof moves tie vertically and adjusts span
+    const sLow = makeState();
+    sLow.roof = { ...sLow.roof, inclination: 30, collarTieHeight: 0.35 };
+    const sHigh = makeState();
+    sHigh.roof = { ...sHigh.roof, inclination: 30, collarTieHeight: 0.75 };
+
+    const tieLow = generateRoof(sLow).find((m) => m.id.includes('roof-collar-tie'))!;
+    const tieHigh = generateRoof(sHigh).find((m) => m.id.includes('roof-collar-tie'))!;
+    expect(tieHigh.position[1] - tieLow.position[1]).toBeCloseTo(0.4, 4);
+    expect(tieLow.size[0]).toBeGreaterThan(tieHigh.size[0]);
+  });
+
+  it('Issue 6: frames floor openings on all 4 sides with flush rim-to-rim trimmers and headers', () => {
+    const state = makeState();
+    const opening = { x: 0.35, z: 0.15, width: 1.0, depth: 1.2 };
+    state.floors[0].floorOpening = opening;
+
+    const joists = generateFloorJoists(state).filter(
+      (m) => m.id.includes('-0') || m.id.endsWith('-0')
+    );
+
+    const leftTrimmer = joists.find((m) => m.id === 'floor-trimmer-left-0')!;
+    const rightTrimmer = joists.find((m) => m.id === 'floor-trimmer-right-0')!;
+    const frontHeader = joists.find((m) => m.id === 'floor-header-front-0')!;
+    const backHeader = joists.find((m) => m.id === 'floor-header-back-0')!;
+
+    expect(leftTrimmer).toBeDefined();
+    expect(rightTrimmer).toBeDefined();
+    expect(frontHeader).toBeDefined();
+    expect(backHeader).toBeDefined();
+
+    // Inner faces of left/right trimmers must sit flush with opening edges and header ends
+    const leftTrimmerInnerX = leftTrimmer.position[0] + leftTrimmer.size[0] / 2;
+    const rightTrimmerInnerX = rightTrimmer.position[0] - rightTrimmer.size[0] / 2;
+    const headerLeftX = frontHeader.position[0] - frontHeader.size[0] / 2;
+    const headerRightX = frontHeader.position[0] + frontHeader.size[0] / 2;
+
+    expect(leftTrimmerInnerX).toBeCloseTo(opening.x - opening.width / 2, 4);
+    expect(rightTrimmerInnerX).toBeCloseTo(opening.x + opening.width / 2, 4);
+    expect(headerLeftX).toBeCloseTo(leftTrimmerInnerX, 4);
+    expect(headerRightX).toBeCloseTo(rightTrimmerInnerX, 4);
+
+    // Trimmers must span full distance between front and back rim joists
+    const rimFront = joists.find((m) => m.id === 'floor-rim-front-0')!;
+    const rimBack = joists.find((m) => m.id === 'floor-rim-back-0')!;
+    const expectedSpan = (rimFront.position[2] - rimFront.size[2] / 2) - (rimBack.position[2] + rimBack.size[2] / 2);
+    expect(leftTrimmer.size[2]).toBeCloseTo(expectedSpan, 4);
+    expect(rightTrimmer.size[2]).toBeCloseTo(expectedSpan, 4);
+
+    // No uncut regular joist may pass inside the opening X bounds
+    const uncutRegular = joists.filter(
+      (m) => m.id.startsWith('floor-joist-0-') && !m.id.endsWith('-front') && !m.id.endsWith('-back')
+    );
+    for (const j of uncutRegular) {
+      if (j.position[0] > leftTrimmerInnerX && j.position[0] < rightTrimmerInnerX) {
+        throw new Error(`Uncut joist ${j.id} passes through opening at x=${j.position[0]}`);
+      }
+    }
+  });
+
+  it('Issue 7: calculates Rockwool insulation sheets, packs, and volume across enabled zones', () => {
+    const state = makeState();
+    state.floors[0].floorOpening = { x: 0, z: 0, width: 1.0, depth: 1.0 };
+    state.insulation = {
+      material: 'rockwool',
+      sheetWidth: 0.6,
+      sheetLength: 1.0,
+      sheetsPerPack: 6,
+      insulateWalls: true,
+      insulateRoof: true,
+      insulateFloor: true,
+      insulatePartitions: false,
+    };
+
+    const bom = calculateCoversBOM(state);
+    expect(bom.insulation.zones.length).toBe(3);
+
+    const floorZone = bom.insulation.zones.find((z) => z.zone.includes('Ground Floor'))!;
+    // 4.0 * 3.0 - 1.0 * 1.0 = 11.0 m²
+    expect(floorZone.netArea).toBeCloseTo(11.0, 4);
+    expect(floorZone.thicknessMm).toBe(140);
+    // ceil((11 / 0.6) * 1.05) = ceil(19.25) = 20 sheets -> ceil(20 / 6) = 4 packs
+    expect(floorZone.sheets).toBe(20);
+    expect(floorZone.packs).toBe(4);
+    expect(floorZone.volumeM3).toBeCloseTo(11.0 * 0.14, 4);
+
+    expect(bom.totals.insulationSheets).toBeGreaterThan(20);
+    expect(bom.totals.insulationPacks).toBeGreaterThan(3);
+
+    // Disabling insulation yields 0 sheets and 0 zones
+    state.insulation = { ...state.insulation, material: 'none' };
+    const noneBom = calculateCoversBOM(state);
+    expect(noneBom.insulation.zones.length).toBe(0);
+    expect(noneBom.totals.insulationSheets).toBe(0);
+  });
+});

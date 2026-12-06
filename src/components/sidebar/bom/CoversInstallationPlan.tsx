@@ -1,12 +1,12 @@
 import { useProjectStore } from '../../../store';
 import { calculateCoversBOM } from '../../../utils/coversCalculator';
-import { getSheetingLabel, getSideCoverLabel } from '../../../utils/wallGeometry';
+import { getInsulationLabel, getSheetingLabel, getSideCoverLabel } from '../../../utils/wallGeometry';
 
 export default function CoversInstallationPlan() {
   const state = useProjectStore();
   const coversBOM = calculateCoversBOM(state);
 
-  const { roof, walls, totals } = coversBOM;
+  const { roof, walls, insulation, totals } = coversBOM;
   const { topCover, wallCovers } = state;
 
   return (
@@ -67,7 +67,39 @@ export default function CoversInstallationPlan() {
                 : `${totals.internalOSBSheets} OSB sheets`}
           </div>
         )}
+
+        {insulation.material !== 'none' && insulation.zones.length > 0 && (
+          <div style={{ borderTop: '1px solid #2a2a2a', marginTop: '4px', paddingTop: '4px' }}>
+            <strong>Insulation ({getInsulationLabel(insulation.material)}):</strong>{' '}
+            {totals.insulationSheets} sheets ({totals.insulationPacks} packs) · {totals.insulationArea.toFixed(2)} m² · {totals.insulationVolumeM3.toFixed(2)} m³
+          </div>
+        )}
       </div>
+
+      {/* 1.5 Thermal & Acoustic Insulation Plan */}
+      {insulation.material !== 'none' && insulation.zones.length > 0 && (
+        <section style={{ backgroundColor: '#1e1e1e', padding: '12px', borderRadius: '6px', border: '1px solid #333' }}>
+          <h4 style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#ff8c00', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
+            Insulation Plan ({getInsulationLabel(insulation.material)})
+          </h4>
+          <div style={{ fontSize: '10px', color: '#888', marginBottom: '8px' }}>
+            Sheet size: {(insulation.sheetLength * 1000).toFixed(0)}×{(insulation.sheetWidth * 1000).toFixed(0)}mm ({insulation.sheetArea.toFixed(2)} m²/sheet, {insulation.sheetsPerPack} pcs/pack, incl. 5% waste)
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '11px', color: '#ccc' }}>
+            {insulation.zones.map((z) => (
+              <div key={z.zone} style={{ borderTop: '1px solid #2a2a2a', paddingTop: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontWeight: 600 }}>
+                  <span>{z.zone}</span>
+                  <span style={{ color: '#ff8c00' }}>{z.thicknessMm} mm</span>
+                </div>
+                <div style={{ color: '#aaa', fontSize: '10px', marginTop: '2px' }}>
+                  Area: {z.netArea.toFixed(2)} m² · <strong>{z.sheets} sheets</strong> ({z.packs} packs) · {z.volumeM3.toFixed(2)} m³
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 2. Roof Cover Section */}
       <section style={{ backgroundColor: '#1e1e1e', padding: '12px', borderRadius: '6px', border: '1px solid #333' }}>

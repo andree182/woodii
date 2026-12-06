@@ -1,12 +1,14 @@
-import { ProjectState } from '../types';
+import { InsulationConfig, ProjectState } from '../types';
 import {
+  DEFAULT_INSULATION_CONFIG,
   DEFAULT_ROOF_COVERS,
+  JOIST_HEIGHT,
   getFloorWallBaseHeight,
   getOuterWallHeightBounds,
   getWallDisplayTitle,
   getWallLength,
 } from './wallGeometry';
-import { getGableOverhang } from './framing/roofGenerator';
+import { RAFTER_HEIGHT, getGableOverhang } from './framing/roofGenerator';
 
 export interface RoofCoversEstimation {
   roofArea: number;
@@ -36,9 +38,32 @@ export interface WallCoversEstimation {
   };
 }
 
+export interface InsulationZoneEstimation {
+  zone: string;
+  thicknessMm: number;
+  netArea: number;
+  sheets: number;
+  packs: number;
+  volumeM3: number;
+}
+
+export interface InsulationBOM {
+  material: InsulationConfig['material'];
+  sheetWidth: number;
+  sheetLength: number;
+  sheetArea: number;
+  sheetsPerPack: number;
+  zones: InsulationZoneEstimation[];
+  totalArea: number;
+  totalSheets: number;
+  totalPacks: number;
+  totalVolumeM3: number;
+}
+
 export interface CoversBOM {
   roof: RoofCoversEstimation;
   walls: WallCoversEstimation[];
+  insulation: InsulationBOM;
   totals: {
     externalCladdingMeters: number;
     externalCladdingPieces: number;
@@ -57,6 +82,10 @@ export interface CoversBOM {
     fasciaPieces: number;
     gableMeters: number;
     gablePieces: number;
+    insulationSheets: number;
+    insulationPacks: number;
+    insulationArea: number;
+    insulationVolumeM3: number;
   };
 }
 
@@ -338,9 +367,89 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     gablePieces = Math.ceil(gableMeters / boardStandardLength);
   }
 
+  // ----------------------------------------------------
+  // 3. INSULATION CALCULATIONS (Rockwool / Wool / Boards)
+  // ----------------------------------------------------
+  const insConfig: InsulationConfig = {
+    ...DEFAULT_INSULATION_CONFIG,
+    ...(state.insulation || {}),
+  };
+  const insSheetW = Math.max(0.1, insConfig.sheetWidth || 0.6);
+  const insSheetL = Math.max(0.1, insConfig.sheetLength || 1.0);
+  const insSheetArea = insSheetW * insSheetL;
+  const sheetsPerPack = Math.max(1, Math.round(insConfig.sheetsPerPack || 6));
+  const insulationZones: InsulationZoneEstimation[] = [];
+
+  if (insConfig.material !== 'none') {
+    const addZone = (zone: string, netArea: number, thicknessM: number) => {
+      if (netArea <= 0.01 || thicknessM <= 0.001) return;
+      const sheets = Math.ceil((netArea / insSheetArea) * 1.05); // 5% cutting wastage
+      const packs = Math.ceil(sheets / sheetsPerPack);
+      insulationZones.push({
+        zone,
+        thicknessMm: Math.round(thicknessM * 1000),
+        netArea,
+        sheets,
+        packs,
+        volumeM3: netArea * thicknessM,
+      });
+    };
+
+    if (insConfig.insulateWalls) {
+      const outerWallsNetArea = wallEstimations
+        .filter((w) => !w.wallId.startsWith('internal-'))
+        .reduce((sum, w) => sum + w.netArea, 0);
+      const wallCavityThickness = state.wallLayers?.middle ?? 0.1;
+      addZone('Outer Walls (between studs)', outerWallsNetArea, wallCavityThickness);
+    }
+
+    if (insConfig.insulateRoof) {
+      addZone('Roof Slope (between rafters)', roofArea, RAFTER_HEIGHT);
+    }
+
+    if (insConfig.insulateFloor) {
+      const groundFloor = state.floors[0];
+      const openingArea = groundFloor?.floorOpening
+        ? groundFloor.floorOpening.width * groundFloor.floorOpening.depth
+        : 0;
+      const groundFloorNetArea = Math.max(0, width * depth - openingArea);
+      addZone('Ground Floor (between joists)', groundFloorNetArea, JOIST_HEIGHT);
+    }
+
+    if (insConfig.insulatePartitions) {
+      const partitionWallsNetArea = wallEstimations
+        .filter((w) => w.wallId.startsWith('internal-'))
+        .reduce((sum, w) => sum + w.netArea, 0);
+      const firstPartition = state.floors
+        .flatMap((f) => f.internalWalls || [])
+        .find(() => true);
+      const partitionThickness = firstPartition?.timberSize.width ?? 0.07;
+      addZone('Internal Partitions (acoustic)', partitionWallsNetArea, partitionThickness);
+    }
+  }
+
+  const totalInsArea = insulationZones.reduce((sum, z) => sum + z.netArea, 0);
+  const totalInsSheets = insulationZones.reduce((sum, z) => sum + z.sheets, 0);
+  const totalInsPacks = insulationZones.reduce((sum, z) => sum + z.packs, 0);
+  const totalInsVolumeM3 = insulationZones.reduce((sum, z) => sum + z.volumeM3, 0);
+
+  const insulationBOM: InsulationBOM = {
+    material: insConfig.material,
+    sheetWidth: insSheetW,
+    sheetLength: insSheetL,
+    sheetArea: insSheetArea,
+    sheetsPerPack,
+    zones: insulationZones,
+    totalArea: totalInsArea,
+    totalSheets: totalInsSheets,
+    totalPacks: totalInsPacks,
+    totalVolumeM3: totalInsVolumeM3,
+  };
+
   return {
     roof: roofEstimation,
     walls: wallEstimations,
+    insulation: insulationBOM,
     totals: {
       externalCladdingMeters: totalExtCladdingMeters,
       externalCladdingPieces: totalExtCladdingPieces,
@@ -358,7 +467,11 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
       fasciaMeters,
       fasciaPieces,
       gableMeters,
-      gablePieces
+      gablePieces,
+      insulationSheets: totalInsSheets,
+      insulationPacks: totalInsPacks,
+      insulationArea: totalInsArea,
+      insulationVolumeM3: totalInsVolumeM3,
     }
   };
 }
