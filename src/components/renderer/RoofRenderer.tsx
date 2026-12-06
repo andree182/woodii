@@ -1,7 +1,8 @@
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
-import { DEFAULT_ROOF_COVERS, isRoofFloorEnabled } from '../../utils/wallGeometry';
+import { DEFAULT_ROOF_COVERS, clipRectToRoofPlanes, isRoofFloorEnabled } from '../../utils/wallGeometry';
+import { SideCoverConfig } from '../../types';
 import {
   SHINGLE_THICKNESS,
   computeShingleRows,
@@ -15,6 +16,7 @@ export default function RoofRenderer() {
   const uiState = useProjectStore((state) => state.uiState);
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const wallPreset = useProjectStore((state) => state.wallPreset);
+  const wallCovers = useProjectStore((state) => state.wallCovers);
   const topCover = useProjectStore((state) => state.topCover);
   const roofCovers = useProjectStore((state) => state.roofCovers) || DEFAULT_ROOF_COVERS;
   const selectObject = useProjectStore((state) => state.selectObject);
@@ -370,11 +372,87 @@ export default function RoofRenderer() {
             { key: 'back', zPos: -depth / 2 + T / 2, rotY: Math.PI },
           ];
 
+          const renderGableSheathingPanels = (
+            endKey: string,
+            layer: { suffix: string; zOffset: number; depth: number; xOffset: number },
+            config: SideCoverConfig
+          ) => {
+            const w = halfGableWidth - layer.xOffset;
+            const tanA = Math.tan(angleRad);
+            const maxH = w * tanA;
+            if (w <= 0.02 || maxH <= 0.02) return null;
+
+            const isPanel = config.material.startsWith('osb') || config.material === 'plasterboard';
+            const sheetW = config.length;
+            const sheetH = config.width;
+            const gap = isPanel ? 0.003 : (config.gap || 0.01);
+            const numRows = Math.ceil(maxH / (sheetH + gap));
+            const layerColor = isSelected
+              ? '#ff8c00'
+              : config.material === 'plasterboard'
+                ? '#eeeeee'
+                : config.material.startsWith('osb')
+                  ? '#bfa37a'
+                  : '#8b5a2b';
+
+            const gablePlanes = [
+              { slope: tanA, intercept: w * tanA },
+              { slope: -tanA, intercept: w * tanA },
+            ];
+
+            const panels: React.ReactNode[] = [];
+            for (let r = 0; r < numRows; r++) {
+              const py = r * (sheetH + gap);
+              if (py >= maxH - 0.005) break;
+              const ph = Math.min(sheetH, maxH - py);
+              const xShift = isPanel ? (r % 2) * (sheetW / 2) : 0;
+              let px = -w - xShift;
+              let panelIdx = 0;
+
+              while (px < w) {
+                const xStart = Math.max(-w, px);
+                const xEnd = Math.min(w, px + sheetW);
+                const poly = clipRectToRoofPlanes(xStart, xEnd, py, py + ph, gablePlanes);
+                if (poly) {
+                  const shape = new Shape();
+                  shape.moveTo(poly[0][0], poly[0][1]);
+                  for (let i = 1; i < poly.length; i++) {
+                    shape.lineTo(poly[i][0], poly[i][1]);
+                  }
+                  shape.closePath();
+                  panels.push(
+                    <mesh
+                      key={`${endKey}-gable-${layer.suffix}-${r}-${panelIdx}`}
+                      position={[0, 0, layer.zOffset]}
+                      castShadow
+                      receiveShadow
+                    >
+                      <extrudeGeometry args={[shape, { depth: layer.depth, bevelEnabled: false }]} />
+                      <meshStandardMaterial color={layerColor} roughness={0.7} />
+                    </mesh>
+                  );
+                }
+                px += sheetW + gap;
+                panelIdx++;
+              }
+            }
+            return <group key={`${endKey}-gable-${layer.suffix}`}>{panels}</group>;
+          };
+
           return (
             <>
               {gableEnds.map((end) => (
                 <group key={end.key} position={[0, topElevation, end.zPos]} rotation={[0, end.rotY, 0]}>
                   {layers.map((layer) => {
+                    if (mode === 'sheathing') {
+                      if (layer.suffix === 'outer' && wallCovers.external.material !== 'none') {
+                        return renderGableSheathingPanels(end.key, layer, wallCovers.external);
+                      }
+                      if (layer.suffix === 'inner' && wallCovers.internal.material !== 'none') {
+                        return renderGableSheathingPanels(end.key, layer, wallCovers.internal);
+                      }
+                      return null;
+                    }
                     const shape = createGableShape(layer.xOffset);
                     return (
                       <mesh key={`${end.key}-gable-${layer.suffix}`} position={[0, 0, layer.zOffset]} castShadow receiveShadow>

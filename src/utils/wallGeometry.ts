@@ -43,6 +43,96 @@ export interface OpeningRect {
   depth: number;
 }
 
+export interface RoofHalfPlane {
+  /** Linear upper-bound roof line: y <= slope * x + intercept */
+  slope: number;
+  intercept: number;
+}
+
+/**
+ * Clips an axis-aligned rectangle [xStart, xEnd] x [yStart, yEnd] against one or more
+ * linear roof half-planes (y <= slope * x + intercept) using Sutherland-Hodgman clipping.
+ * Returns CCW polygon vertices (at least 3) or null if clipped away / degenerate.
+ */
+export function clipRectToRoofPlanes(
+  xStart: number,
+  xEnd: number,
+  yStart: number,
+  yEnd: number,
+  planes: RoofHalfPlane[]
+): [number, number][] | null {
+  if (xEnd - xStart <= 1e-4 || yEnd - yStart <= 1e-4) return null;
+
+  let poly: [number, number][] = [
+    [xStart, yStart],
+    [xEnd, yStart],
+    [xEnd, yEnd],
+    [xStart, yEnd],
+  ];
+
+  const eps = 1e-6;
+  for (const { slope, intercept } of planes) {
+    if (poly.length < 3) return null;
+    const output: [number, number][] = [];
+    const evalDist = (p: [number, number]) => p[1] - (slope * p[0] + intercept);
+
+    for (let i = 0; i < poly.length; i++) {
+      const curr = poly[i];
+      const next = poly[(i + 1) % poly.length];
+      const dCurr = evalDist(curr);
+      const dNext = evalDist(next);
+      const currIn = dCurr <= eps;
+      const nextIn = dNext <= eps;
+
+      if (currIn) {
+        output.push(curr);
+      }
+      if (currIn !== nextIn) {
+        const denom = dCurr - dNext;
+        if (Math.abs(denom) > 1e-9) {
+          const t = dCurr / denom;
+          output.push([
+            curr[0] + t * (next[0] - curr[0]),
+            curr[1] + t * (next[1] - curr[1]),
+          ]);
+        }
+      }
+    }
+    poly = output;
+  }
+
+  // Deduplicate near-identical consecutive vertices
+  const cleaned: [number, number][] = [];
+  for (const pt of poly) {
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 1e-4) {
+      cleaned.push(pt);
+    }
+  }
+  if (
+    cleaned.length > 1 &&
+    Math.hypot(
+      cleaned[0][0] - cleaned[cleaned.length - 1][0],
+      cleaned[0][1] - cleaned[cleaned.length - 1][1]
+    ) <= 1e-4
+  ) {
+    cleaned.pop();
+  }
+
+  if (cleaned.length < 3) return null;
+
+  // Verify non-trivial area
+  let area2 = 0;
+  for (let i = 0; i < cleaned.length; i++) {
+    const [x1, y1] = cleaned[i];
+    const [x2, y2] = cleaned[(i + 1) % cleaned.length];
+    area2 += x1 * y2 - x2 * y1;
+  }
+  if (Math.abs(area2) * 0.5 < 1e-4) return null;
+
+  return cleaned;
+}
+
 export function isRoofFloorEnabled(roof: Pick<RoofConfig, 'hasRoofFloor'>): boolean {
   return roof.hasRoofFloor !== false;
 }

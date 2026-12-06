@@ -5,7 +5,9 @@ import { useThree } from '@react-three/fiber';
 import { getMaterialProps } from './materialProps';
 import { OpeningDragGuides } from './WallRenderer';
 import {
+  RoofHalfPlane,
   clampSubObjectVertical,
+  clipRectToRoofPlanes,
   getFloorWallBaseHeight,
   getInternalWallThickness,
   getRoofUndersideLocalHeight,
@@ -119,22 +121,30 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
     return shape;
   };
 
-  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
-    const shape = new Shape();
-    const yTopStart = Math.min(yStart + yHeight, getWallHeightAt(xStart));
-    const yTopEnd = Math.min(yStart + yHeight, getWallHeightAt(xEnd));
-    const peakInSpan = hasRidgePeak && xStart < ridgePeakLx && xEnd > ridgePeakLx;
-    const yTopPeak = peakInSpan ? Math.min(yStart + yHeight, getWallHeightAt(ridgePeakLx)) : 0;
-
-    if (yTopStart <= yStart && yTopEnd <= yStart && (!peakInSpan || yTopPeak <= yStart)) {
-      return null;
+  const getRoofPlanes = (): RoofHalfPlane[] => {
+    if (!(isTopFloor && !hasRoofFloor)) {
+      return [{ slope: 0, intercept: wallBaseHeight }];
     }
+    const tanA = Math.tan((roof.inclination * Math.PI) / 180);
+    const halfGableW = dimensions.width / 2 + outerWallThickness / 2;
+    if (roof.type === 'flat') {
+      return [{ slope: -ux * tanA, intercept: heightPerFloor + (halfGableW - startX) * tanA }];
+    }
+    return [
+      { slope: -ux * tanA, intercept: heightPerFloor + (halfGableW - startX) * tanA },
+      { slope: ux * tanA, intercept: heightPerFloor + (halfGableW + startX) * tanA },
+    ];
+  };
 
-    shape.moveTo(xStart, yStart);
-    shape.lineTo(xEnd, yStart);
-    if (yTopEnd > yStart) shape.lineTo(xEnd, yTopEnd);
-    if (peakInSpan && yTopPeak > yStart) shape.lineTo(ridgePeakLx, yTopPeak);
-    if (yTopStart > yStart) shape.lineTo(xStart, yTopStart);
+  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
+    const poly = clipRectToRoofPlanes(xStart, xEnd, yStart, yStart + yHeight, getRoofPlanes());
+    if (!poly) return null;
+
+    const shape = new Shape();
+    shape.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) {
+      shape.lineTo(poly[i][0], poly[i][1]);
+    }
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
@@ -154,7 +164,8 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
       const intersectLeft = Math.max(xStart, objLeft);
       const intersectRight = Math.min(xEnd, objRight);
       const intersectBottom = Math.max(yStart, objBottom);
-      const intersectTop = Math.min(yStart + yHeight, objTop);
+      const minRoofOverHole = Math.min(getWallHeightAt(intersectLeft), getWallHeightAt(intersectRight));
+      const intersectTop = Math.min(yStart + yHeight, objTop, minRoofOverHole - 1e-3);
 
       if (intersectRight > intersectLeft && intersectTop > intersectBottom) {
         const holePath = new Path();

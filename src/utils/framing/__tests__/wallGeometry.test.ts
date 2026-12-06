@@ -4,6 +4,7 @@ import {
   clampOpeningRect,
   clampSubObject,
   clipLineToRoomBounds,
+  clipRectToRoofPlanes,
   getInteriorRoomBounds,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
@@ -344,5 +345,48 @@ describe('Wall Geometry & Framing Invariants', () => {
     const rightTJunction = members.filter((m) => m.wallId === 'wall-right' && m.id.includes('tjunction'));
     expect(leftTJunction.length).toBe(2);
     expect(rightTJunction.length).toBe(2);
+  });
+
+  it('clips sheathing boards and OSB sheets cleanly at sloped roof ends without protruding or forming full-width triangles', () => {
+    // 1. Saddle roof gable (x in [0, 4], eave 2.40, peak 3.40 at x=2.0 -> slope = ±0.5)
+    const saddlePlanes = [
+      { slope: 0.5, intercept: 2.4 },
+      { slope: -0.5, intercept: 4.4 },
+    ];
+    // Horizontal rhombus board y in [2.60, 2.70] across full width [0, 4]
+    const saddleStrip = clipRectToRoofPlanes(0, 4.0, 2.6, 2.7, saddlePlanes)!;
+    expect(saddleStrip).toBeDefined();
+    expect(saddleStrip.length).toBe(4); // Mitered trapezoid, NOT a full-width triangle!
+    const xs = saddleStrip.map((p) => p[0]);
+    expect(Math.min(...xs)).toBeCloseTo(0.4, 4); // (2.6 - 2.4) / 0.5 = 0.4
+    expect(Math.max(...xs)).toBeCloseTo(3.6, 4); // (4.4 - 2.6) / 0.5 = 3.6
+    // Every vertex must lie strictly below both roof slopes
+    for (const [px, py] of saddleStrip) {
+      for (const plane of saddlePlanes) {
+        if (py > plane.slope * px + plane.intercept + 1e-4) {
+          throw new Error(`Saddle sheathing vertex (${px}, ${py}) protrudes above roof`);
+        }
+      }
+    }
+
+    // 2. Flat roof sloped wall (y = 3.0 - 0.15 * x across [0, 4], i.e. 3.0m on left down to 2.4m on right)
+    const flatPlanes = [{ slope: -0.15, intercept: 3.0 }];
+    // OSB sheet x in [2.5, 4.0], y in [1.25, 2.50]: roof crosses y=2.50 at x = 3.3333
+    const osbCornerCut = clipRectToRoofPlanes(2.5, 4.0, 1.25, 2.5, flatPlanes)!;
+    expect(osbCornerCut.length).toBe(5); // Pentagon: horizontal top from 2.5 to 3.333, mitered corner to (4.0, 2.4)
+    for (const [px, py] of osbCornerCut) {
+      if (py > -0.15 * px + 3.0 + 1e-4) {
+        throw new Error(`Flat roof OSB vertex (${px}, ${py}) protrudes above roof`);
+      }
+    }
+
+    // Upper horizontal strip y in [2.60, 2.70] across [0, 4]: must stop where roof hits y=2.60 (x = 2.6667)
+    const flatStrip = clipRectToRoofPlanes(0, 4.0, 2.6, 2.7, flatPlanes)!;
+    expect(flatStrip.length).toBe(4);
+    expect(Math.max(...flatStrip.map((p) => p[0]))).toBeCloseTo(0.4 / 0.15, 4);
+
+    // Strip completely above roof returns null
+    const aboveRoof = clipRectToRoofPlanes(0, 4.0, 3.5, 3.6, saddlePlanes);
+    expect(aboveRoof).toBe(null);
   });
 });

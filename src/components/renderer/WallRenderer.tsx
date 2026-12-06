@@ -5,7 +5,9 @@ import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
   JOIST_HEIGHT,
+  RoofHalfPlane,
   clampSubObjectVertical,
+  clipRectToRoofPlanes,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
   isRoofFloorEnabled,
@@ -130,32 +132,42 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
     return shape;
   };
 
+  const getSurfaceRoofPlanes = (isOuterCladding = false): RoofHalfPlane[] => {
+    if (!isTopFloor) {
+      return [{ slope: 0, intercept: (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0) }];
+    }
+    if (hasRoofFloor) {
+      if (roof.type === 'saddle' || wall.id === 'wall-right') {
+        return [{ slope: 0, intercept: (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0) }];
+      }
+      if (bounds.isSloped && length > 0) {
+        return [{ slope: (bounds.hRight - bounds.hLeft) / length, intercept: bounds.hLeft }];
+      }
+      return [{ slope: 0, intercept: bounds.wallBaseHeight }];
+    }
+    if (bounds.isGablePeaked && bounds.hPeak !== undefined && length > 0) {
+      const halfLen = length / 2;
+      const m = (bounds.hPeak - bounds.hLeft) / halfLen;
+      return [
+        { slope: m, intercept: bounds.hLeft },
+        { slope: -m, intercept: bounds.hPeak + m * halfLen },
+      ];
+    }
+    if (bounds.isSloped && length > 0) {
+      return [{ slope: (bounds.hRight - bounds.hLeft) / length, intercept: bounds.hLeft }];
+    }
+    return [{ slope: 0, intercept: bounds.wallBaseHeight }];
+  };
+
   const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number, isOuterCladding = false) => {
+    const planes = getSurfaceRoofPlanes(isOuterCladding);
+    const poly = clipRectToRoofPlanes(xStart, xEnd, yStart, yStart + yHeight, planes);
+    if (!poly) return null;
+
     const shape = new Shape();
-
-    const roofStart = getSurfaceHeightAt(xStart, isOuterCladding);
-    const roofEnd = getSurfaceHeightAt(xEnd, isOuterCladding);
-    const hasPeakInSpan = !hasRoofFloor && bounds.isGablePeaked && xStart < length / 2 && xEnd > length / 2;
-    const roofPeak = hasPeakInSpan ? getSurfaceHeightAt(length / 2, isOuterCladding) : 0;
-
-    const yTopStart = Math.min(yStart + yHeight, roofStart);
-    const yTopEnd = Math.min(yStart + yHeight, roofEnd);
-    const yTopPeak = hasPeakInSpan ? Math.min(yStart + yHeight, roofPeak) : 0;
-
-    if (yTopStart <= yStart && yTopEnd <= yStart && (!hasPeakInSpan || yTopPeak <= yStart)) {
-      return null;
-    }
-
-    shape.moveTo(xStart, yStart);
-    shape.lineTo(xEnd, yStart);
-    if (yTopEnd > yStart) {
-      shape.lineTo(xEnd, yTopEnd);
-    }
-    if (hasPeakInSpan && yTopPeak > yStart) {
-      shape.lineTo(length / 2, yTopPeak);
-    }
-    if (yTopStart > yStart) {
-      shape.lineTo(xStart, yTopStart);
+    shape.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) {
+      shape.lineTo(poly[i][0], poly[i][1]);
     }
     shape.closePath();
 
@@ -173,7 +185,11 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
       const intersectLeft = Math.max(xStart, objLeft);
       const intersectRight = Math.min(xEnd, objRight);
       const intersectBottom = Math.max(yStart, objBottom);
-      const intersectTop = Math.min(yTopStart, objTop);
+      const minRoofOverHole = Math.min(
+        getSurfaceHeightAt(intersectLeft, isOuterCladding),
+        getSurfaceHeightAt(intersectRight, isOuterCladding)
+      );
+      const intersectTop = Math.min(yStart + yHeight, objTop, minRoofOverHole - 1e-3);
 
       if (intersectRight > intersectLeft && intersectTop > intersectBottom) {
         const holePath = new Path();
