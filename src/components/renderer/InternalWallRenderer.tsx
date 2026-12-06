@@ -8,6 +8,8 @@ import {
   clampSubObjectVertical,
   getFloorWallBaseHeight,
   getInternalWallThickness,
+  getRoofUndersideLocalHeight,
+  isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
 import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
 
@@ -23,6 +25,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const { controls } = useThree();
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
+  const roof = useProjectStore((state) => state.roof);
   const uiState = useProjectStore((state) => state.uiState);
   const wallCovers = useProjectStore((state) => state.wallCovers);
   const showDimensionsOnDrag = useProjectStore((state) => state.structuralConfig?.showDimensionsOnDrag !== false);
@@ -48,26 +51,51 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
   const wallId = wall.id;
   const isSelected = uiState.selectedId === wallId;
 
-  const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, heightPerFloor);
+  const hasRoofFloor = isRoofFloorEnabled(roof);
+  const isTopFloor = level === totalFloors - 1;
+  const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
+  const wallBaseHeight = getFloorWallBaseHeight(level, totalFloors, heightPerFloor, hasRoofFloor);
+  const outerWallThickness = floors[level]?.walls[0]?.thickness ?? 0.15;
+  const ux = dx / length;
+
+  const getWallHeightAt = (lx: number): number => {
+    if (isTopFloor && !hasRoofFloor) {
+      return getRoofUndersideLocalHeight(startX + lx * ux, dimensions, roof, outerWallThickness);
+    }
+    return wallBaseHeight;
+  };
+
+  const ridgePeakLx =
+    isTopFloor && !hasRoofFloor && roof.type === 'saddle' && Math.abs(ux) > 1e-4
+      ? -startX / ux
+      : -1;
+  const hasRidgePeak = ridgePeakLx > 0.02 && ridgePeakLx < length - 0.02;
+  const maxWallHeight = Math.max(
+    getWallHeightAt(0),
+    getWallHeightAt(length),
+    hasRidgePeak ? getWallHeightAt(ridgePeakLx) : 0
+  );
 
   const createInternalWallShape = (xStartOffset: number, xEndOffset: number) => {
     const shape = new Shape();
+    const xRight = length - xEndOffset;
     shape.moveTo(xStartOffset, 0);
-    shape.lineTo(length - xEndOffset, 0);
-    shape.lineTo(length - xEndOffset, wallBaseHeight);
-    shape.lineTo(xStartOffset, wallBaseHeight);
+    shape.lineTo(xRight, 0);
+    shape.lineTo(xRight, getWallHeightAt(xRight));
+    if (hasRidgePeak && xStartOffset < ridgePeakLx && xRight > ridgePeakLx) {
+      shape.lineTo(ridgePeakLx, getWallHeightAt(ridgePeakLx));
+    }
+    shape.lineTo(xStartOffset, getWallHeightAt(xStartOffset));
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
-      const isDoor = obj.type === 'door';
-      const defaultElevation = isDoor ? 0 : 0.9;
-      const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
-      
-      const lumberThickness = wall.timberSize.thickness;
-      const doubleTopPlate = lumberThickness * 2;
-      const headerThickness = 0.14;
-      const topClearance = doubleTopPlate + headerThickness;
-      const clampedElevation = Math.max(0, Math.min(Math.max(0, wallBaseHeight - topClearance - obj.height), currentElevation));
+      const localH = getWallHeightAt(obj.position);
+      const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
+        obj,
+        localH,
+        wall.timberSize.thickness,
+        topPlateCount
+      );
 
       const objLeft = obj.position - obj.width / 2;
       const objRight = obj.position + obj.width / 2;
@@ -76,7 +104,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
         const xStart = Math.max(xStartOffset, objLeft);
         const xEnd = Math.min(length - xEndOffset, objRight);
         const yStart = clampedElevation;
-        const yEnd = clampedElevation + obj.height;
+        const yEnd = clampedElevation + clampedH;
 
         holePath.moveTo(xStart, yStart);
         holePath.lineTo(xStart, yEnd);
@@ -93,27 +121,35 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
 
   const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number) => {
     const shape = new Shape();
+    const yTopStart = Math.min(yStart + yHeight, getWallHeightAt(xStart));
+    const yTopEnd = Math.min(yStart + yHeight, getWallHeightAt(xEnd));
+    const peakInSpan = hasRidgePeak && xStart < ridgePeakLx && xEnd > ridgePeakLx;
+    const yTopPeak = peakInSpan ? Math.min(yStart + yHeight, getWallHeightAt(ridgePeakLx)) : 0;
+
+    if (yTopStart <= yStart && yTopEnd <= yStart && (!peakInSpan || yTopPeak <= yStart)) {
+      return null;
+    }
+
     shape.moveTo(xStart, yStart);
     shape.lineTo(xEnd, yStart);
-    shape.lineTo(xEnd, yStart + yHeight);
-    shape.lineTo(xStart, yStart + yHeight);
+    if (yTopEnd > yStart) shape.lineTo(xEnd, yTopEnd);
+    if (peakInSpan && yTopPeak > yStart) shape.lineTo(ridgePeakLx, yTopPeak);
+    if (yTopStart > yStart) shape.lineTo(xStart, yTopStart);
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
-      const isDoor = obj.type === 'door';
-      const defaultElevation = isDoor ? 0 : 0.9;
-      const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
-      
-      const lumberThickness = wall.timberSize.thickness;
-      const doubleTopPlate = lumberThickness * 2;
-      const headerThickness = 0.14;
-      const topClearance = doubleTopPlate + headerThickness;
-      const clampedElevation = Math.max(0, Math.min(Math.max(0, wallBaseHeight - topClearance - obj.height), currentElevation));
+      const localH = getWallHeightAt(obj.position);
+      const { height: clampedH, elevation: clampedElevation } = clampSubObjectVertical(
+        obj,
+        localH,
+        wall.timberSize.thickness,
+        topPlateCount
+      );
 
       const objLeft = obj.position - obj.width / 2;
       const objRight = obj.position + obj.width / 2;
       const objBottom = clampedElevation;
-      const objTop = clampedElevation + obj.height;
+      const objTop = clampedElevation + clampedH;
 
       const intersectLeft = Math.max(xStart, objLeft);
       const intersectRight = Math.min(xEnd, objRight);
@@ -165,7 +201,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
           const sheetH = config.width;   
           const gap = isPanel ? 0.003 : (config.gap || 0.01);
 
-          const maxH = wallBaseHeight;
+          const maxH = maxWallHeight;
           const numRows = Math.ceil(maxH / (sheetH + gap));
 
           const layerColor = isSelected ? '#ff8c00' : (
@@ -449,8 +485,9 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
 
         const { height: clampedHeight, elevation: clampedElevation } = clampSubObjectVertical(
           rawObj,
-          wallBaseHeight,
-          wall.timberSize.thickness
+          getWallHeightAt(rawObj.position),
+          wall.timberSize.thickness,
+          topPlateCount
         );
         const obj = { ...rawObj, height: clampedHeight, elevation: clampedElevation };
         const localY = obj.elevation + obj.height / 2;

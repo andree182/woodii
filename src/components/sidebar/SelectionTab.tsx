@@ -1,6 +1,6 @@
 import { useProjectStore } from '../../store';
 import { InternalWall, RoofConfig, RoofCoversConfig, SubObject, TopCoverConfig, Wall } from '../../types';
-import { clampOpeningRect, getWallLength } from '../../utils/wallGeometry';
+import { clampOpeningRect, getWallLength, isRoofFloorEnabled } from '../../utils/wallGeometry';
 import {
   DEFAULT_COLLAR_TIE_HEIGHT,
   computeCollarTieSpec,
@@ -399,6 +399,7 @@ export default function SelectionTab() {
                 <div>Eave Overhang: <strong style={{ color: '#fff' }}>{roof.overhang}m</strong></div>
                 <div>Gable Overhang: <strong style={{ color: '#fff' }}>{getGableOverhang(roof)}m</strong></div>
                 <div>Thickness: <strong style={{ color: '#fff' }}>{roof.thickness}m</strong></div>
+                <div>Attic Floor: <strong style={{ color: '#fff' }}>{isRoofFloorEnabled(roof) ? 'Enabled' : 'Disabled (Open to Roof)'}</strong></div>
               </div>
             )}
 
@@ -668,6 +669,15 @@ export default function SelectionTab() {
                 <option value="flat">Flat Roof</option>
               </select>
             </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', color: '#ccc', cursor: 'pointer', padding: '4px 0' }}>
+              <input
+                type="checkbox"
+                checked={isRoofFloorEnabled(roof)}
+                onChange={(e) => handleRoofChange('hasRoofFloor', e.target.checked)}
+                style={{ cursor: 'pointer' }}
+              />
+              Include Attic / Ceiling Floor (uncheck so studs reach roof)
+            </label>
             <div>
               <label style={{ display: 'block', fontSize: '11px', color: '#888', marginBottom: '4px' }}>Inclination (°)</label>
               <input

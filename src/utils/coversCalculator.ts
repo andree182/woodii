@@ -7,6 +7,7 @@ import {
   getOuterWallHeightBounds,
   getWallDisplayTitle,
   getWallLength,
+  isRoofFloorEnabled,
 } from './wallGeometry';
 import { RAFTER_HEIGHT, getGableOverhang } from './framing/roofGenerator';
 
@@ -175,18 +176,27 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
   let totalIntCladdingMeters = 0;
   let totalIntCladdingPieces = 0;
 
+  const hasRoofFloor = isRoofFloorEnabled(state.roof);
+
   state.floors.forEach((floor) => {
+    const isTopFloor = floor.level === totalFloors - 1;
     // External walls
     floor.walls.forEach((wall) => {
       const wallLength = getWallLength(wall);
-      const { hLeft, hRight } = getOuterWallHeightBounds(
+      const bounds = getOuterWallHeightBounds(
         wall,
         floor.level,
         totalFloors,
         state.dimensions,
         state.roof
       );
-      const wallHeight = (hLeft + hRight) / 2;
+      let wallHeight = (bounds.hLeft + bounds.hRight) / 2;
+      if (bounds.isGablePeaked && bounds.hPeak !== undefined) {
+        wallHeight = (bounds.hLeft + bounds.hPeak) / 2;
+      } else if (!bounds.isSloped && (!isTopFloor || hasRoofFloor) && wallHeight < heightPerFloor) {
+        // Exterior wall area includes the rim joist band up to heightPerFloor
+        wallHeight = Math.min(heightPerFloor, wallHeight + JOIST_HEIGHT);
+      }
       const grossArea = wallLength * wallHeight;
 
       let openingsArea = 0;
@@ -269,7 +279,7 @@ export function calculateCoversBOM(state: ProjectState): CoversBOM {
     // Partition walls
     (floor.internalWalls || []).forEach((wall, idx) => {
       const wallLength = getWallLength(wall);
-      const wallHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor);
+      const wallHeight = getFloorWallBaseHeight(floor.level, totalFloors, heightPerFloor, hasRoofFloor);
       const grossArea = wallLength * wallHeight;
 
       let openingsArea = 0;

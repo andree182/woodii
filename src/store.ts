@@ -24,10 +24,16 @@ import {
   clampOpeningRect,
   clampSubObject,
   clampSubObjectHorizontal,
+  clipLineToRoomBounds,
   getFloorWallBaseHeight,
+  getInteriorRoomBounds,
   getInternalWallThickness,
   getOuterWallHeightAt,
+  getRoofUndersideLocalHeight,
   getWallLength,
+  isPointOnStructuralWall,
+  isRoofFloorEnabled,
+  snapEndpointToStructuralWalls,
 } from './utils/wallGeometry';
 
 // Helper to create default walls based on dimensions
@@ -150,11 +156,14 @@ function clampOuterWallSubObject(
   roof: RoofConfig
 ): SubObject {
   const wallLength = getWallLength(wall);
+  const topPlateCount: 1 | 2 = floorLevel === totalFloors - 1 && !isRoofFloorEnabled(roof) ? 1 : 2;
   return clampSubObject(
     obj,
     wallLength,
     wall.thickness,
-    (pos) => getOuterWallHeightAt(wall, pos, wallLength, floorLevel, totalFloors, dimensions, roof)
+    (pos) => getOuterWallHeightAt(wall, pos, wallLength, floorLevel, totalFloors, dimensions, roof),
+    undefined,
+    topPlateCount
   );
 }
 
@@ -163,22 +172,72 @@ function clampInternalWallSubObject(
   wall: InternalWall,
   floorLevel: number,
   totalFloors: number,
-  heightPerFloor: number
+  dimensions: Dimensions,
+  roof: RoofConfig,
+  outerWallThickness = 0.15
 ): SubObject {
   const wallLength = getWallLength(wall);
   const wallThickness = getInternalWallThickness(wall);
-  const localWallHeight = getFloorWallBaseHeight(floorLevel, totalFloors, heightPerFloor);
+  const hasRoofFloor = isRoofFloorEnabled(roof);
+  const isTopFloor = floorLevel === totalFloors - 1;
+  const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
+  const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, dimensions.heightPerFloor, hasRoofFloor);
+  const ux = wallLength > 1e-6 ? (wall.end[0] - wall.start[0]) / wallLength : 1;
+
   return clampSubObject(
     obj,
     wallLength,
     wallThickness,
-    () => localWallHeight,
-    wall.timberSize.thickness
+    (pos) => {
+      if (isTopFloor && !hasRoofFloor) {
+        const wx = wall.start[0] + pos * ux;
+        return getRoofUndersideLocalHeight(wx, dimensions, roof, outerWallThickness);
+      }
+      return baseHeight;
+    },
+    wall.timberSize.thickness,
+    topPlateCount
   );
+}
+
+function rescaleInternalWallsForBounds(
+  internalWalls: InternalWall[] | undefined,
+  oldBounds: { limitX: number; limitZ: number },
+  newBounds: { limitX: number; limitZ: number },
+  floorLevel: number,
+  totalFloors: number,
+  dimensions: Dimensions,
+  roof: RoofConfig,
+  outerWallThickness: number
+): InternalWall[] | undefined {
+  if (!internalWalls) return undefined;
+  const scaleCoord = (val: number, oldLim: number, newLim: number) =>
+    oldLim > 1e-6 ? Math.max(-newLim, Math.min(newLim, (val / oldLim) * newLim)) : val;
+
+  return internalWalls.map((iw) => {
+    const start: [number, number] = [
+      scaleCoord(iw.start[0], oldBounds.limitX, newBounds.limitX),
+      scaleCoord(iw.start[1], oldBounds.limitZ, newBounds.limitZ),
+    ];
+    const end: [number, number] = [
+      scaleCoord(iw.end[0], oldBounds.limitX, newBounds.limitX),
+      scaleCoord(iw.end[1], oldBounds.limitZ, newBounds.limitZ),
+    ];
+    const resized = { ...iw, start, end };
+    return {
+      ...resized,
+      subObjects: resized.subObjects.map((obj) =>
+        clampInternalWallSubObject(obj, resized, floorLevel, totalFloors, dimensions, roof, outerWallThickness)
+      ),
+    };
+  });
 }
 
 function applyDimensionsChange(state: ProjectState, newDims: Dimensions): Partial<ProjectState> {
   const totalFloors = state.floors.length;
+  const oldBounds = getInteriorRoomBounds(state.dimensions, state.wallLayers);
+  const newBounds = getInteriorRoomBounds(newDims, state.wallLayers);
+  const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
 
   const newFloors = state.floors.map((floor) => {
     const relocatedWalls = recalculateWallCoordinates(newDims.width, newDims.depth, floor.walls);
@@ -189,6 +248,17 @@ function applyDimensionsChange(state: ProjectState, newDims: Dimensions): Partia
       ),
     }));
 
+    const updatedInternalWalls = rescaleInternalWallsForBounds(
+      floor.internalWalls,
+      oldBounds,
+      newBounds,
+      floor.level,
+      totalFloors,
+      newDims,
+      state.roof,
+      outerT
+    );
+
     const updatedOpening = floor.floorOpening
       ? clampOpeningRect(floor.floorOpening, newDims.width, newDims.depth)
       : undefined;
@@ -196,6 +266,7 @@ function applyDimensionsChange(state: ProjectState, newDims: Dimensions): Partia
     return {
       ...floor,
       walls: updatedWalls,
+      internalWalls: updatedInternalWalls,
       floorOpening: updatedOpening,
     };
   });
@@ -217,6 +288,9 @@ function applyWallLayersChange(
   wallPreset: ProjectState['wallPreset']
 ): Partial<ProjectState> {
   const totalThickness = newLayers.outer + newLayers.middle + newLayers.inner;
+  const totalFloors = state.floors.length;
+  const oldBounds = getInteriorRoomBounds(state.dimensions, state.wallLayers);
+  const newBounds = getInteriorRoomBounds(state.dimensions, newLayers);
 
   const updatedFloors = state.floors.map((floor) => {
     const thickenedWalls = floor.walls.map((wall) => ({
@@ -244,9 +318,21 @@ function applyWallLayersChange(
       };
     });
 
+    const updatedInternalWalls = rescaleInternalWallsForBounds(
+      floor.internalWalls,
+      oldBounds,
+      newBounds,
+      floor.level,
+      totalFloors,
+      state.dimensions,
+      state.roof,
+      totalThickness
+    );
+
     return {
       ...floor,
       walls: finalWalls,
+      internalWalls: updatedInternalWalls,
     };
   });
 
@@ -305,6 +391,7 @@ const INITIAL_PROJECT_STATE = {
     overhang: 0.3,
     gableOverhang: 0.3,
     collarTieHeight: 0.6,
+    hasRoofFloor: true,
     thickness: 0.2,
     constructionWidth: 0.1,
   },
@@ -388,9 +475,37 @@ export const useProjectStore = create<ProjectStore>()(
         return applyDimensionsChange(state, newDims);
       }),
 
-      setRoofConfig: (config) => set((state) => ({
-        roof: { ...state.roof, ...config }
-      })),
+      setRoofConfig: (config) => set((state) => {
+        const nextRoof = { ...state.roof, ...config };
+        const totalFloors = state.floors.length;
+        const outerT = state.wallLayers.outer + state.wallLayers.middle + state.wallLayers.inner;
+        const nextFloors = state.floors.map((floor) => {
+          if (floor.level !== totalFloors - 1) return floor;
+          return {
+            ...floor,
+            walls: floor.walls.map((wall) => ({
+              ...wall,
+              subObjects: wall.subObjects.map((obj) =>
+                clampOuterWallSubObject(obj, wall, floor.level, totalFloors, state.dimensions, nextRoof)
+              ),
+            })),
+            internalWalls: (floor.internalWalls || []).map((wall) => ({
+              ...wall,
+              subObjects: wall.subObjects.map((obj) =>
+                clampInternalWallSubObject(obj, wall, floor.level, totalFloors, state.dimensions, nextRoof, outerT)
+              ),
+            })),
+          };
+        });
+        const clearRoofFloorSel = !isRoofFloorEnabled(nextRoof) && state.uiState.selectedId === 'floor-roof';
+        return {
+          roof: nextRoof,
+          floors: nextFloors,
+          ...(clearRoofFloorSel
+            ? { uiState: { ...state.uiState, selectedId: null, selectedType: null } }
+            : {}),
+        };
+      }),
 
       setFoundationConfig: (config) => set((state) => ({
         foundation: { ...state.foundation, ...config }
@@ -477,7 +592,15 @@ export const useProjectStore = create<ProjectStore>()(
                 ...wall,
                 subObjects: wall.subObjects.map((obj) =>
                   obj.id === subObjectId
-                    ? clampInternalWallSubObject({ ...obj, ...updates }, wall, floor.level, totalFloors, state.dimensions.heightPerFloor)
+                    ? clampInternalWallSubObject(
+                        { ...obj, ...updates },
+                        wall,
+                        floor.level,
+                        totalFloors,
+                        state.dimensions,
+                        state.roof,
+                        floor.walls[0]?.thickness ?? 0.15
+                      )
                     : obj
                 ),
               };
@@ -513,7 +636,15 @@ export const useProjectStore = create<ProjectStore>()(
             }),
             internalWalls: (floor.internalWalls || []).map((wall) => {
               if (wall.id !== wallId) return wall;
-              const clamped = clampInternalWallSubObject(baseObj, wall, floor.level, totalFloors, state.dimensions.heightPerFloor);
+              const clamped = clampInternalWallSubObject(
+                baseObj,
+                wall,
+                floor.level,
+                totalFloors,
+                state.dimensions,
+                state.roof,
+                floor.walls[0]?.thickness ?? 0.15
+              );
               return { ...wall, subObjects: [...wall.subObjects, clamped] };
             }),
           };
@@ -604,13 +735,8 @@ export const useProjectStore = create<ProjectStore>()(
           if (!foundFloor || !foundWall) return {};
 
           const [x, , z] = point;
-          const halfW = state.dimensions.width / 2;
-          const halfD = state.dimensions.depth / 2;
-          const margin = 0.05;
-          const minX = -halfW + margin;
-          const maxX = halfW - margin;
-          const minZ = -halfD + margin;
-          const maxZ = halfD - margin;
+          const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, state.wallLayers);
+          const otherWalls = foundFloor.internalWalls || [];
 
           let finalStartX = foundWall.start[0];
           let finalStartZ = foundWall.start[1];
@@ -623,35 +749,47 @@ export const useProjectStore = create<ProjectStore>()(
             let tx = x + offsetStartX - foundWall.start[0];
             let tz = z + offsetStartZ - foundWall.start[1];
 
-            if (foundWall.start[0] + tx < minX) tx = minX - foundWall.start[0];
-            if (foundWall.start[0] + tx > maxX) tx = maxX - foundWall.start[0];
-            if (foundWall.end[0] + tx < minX) tx = minX - foundWall.end[0];
-            if (foundWall.end[0] + tx > maxX) tx = maxX - foundWall.end[0];
+            if (foundWall.start[0] + tx < -limitX) tx = -limitX - foundWall.start[0];
+            if (foundWall.start[0] + tx > limitX) tx = limitX - foundWall.start[0];
+            if (foundWall.end[0] + tx < -limitX) tx = -limitX - foundWall.end[0];
+            if (foundWall.end[0] + tx > limitX) tx = limitX - foundWall.end[0];
 
-            if (foundWall.start[1] + tz < minZ) tz = minZ - foundWall.start[1];
-            if (foundWall.start[1] + tz > maxZ) tz = maxZ - foundWall.start[1];
-            if (foundWall.end[1] + tz < minZ) tz = minZ - foundWall.end[1];
-            if (foundWall.end[1] + tz > maxZ) tz = maxZ - foundWall.end[1];
+            if (foundWall.start[1] + tz < -limitZ) tz = -limitZ - foundWall.start[1];
+            if (foundWall.start[1] + tz > limitZ) tz = limitZ - foundWall.start[1];
+            if (foundWall.end[1] + tz < -limitZ) tz = -limitZ - foundWall.end[1];
+            if (foundWall.end[1] + tz > limitZ) tz = limitZ - foundWall.end[1];
 
-            finalStartX = foundWall.start[0] + tx;
-            finalStartZ = foundWall.start[1] + tz;
-            finalEndX = foundWall.end[0] + tx;
-            finalEndZ = foundWall.end[1] + tz;
+            const candStart: [number, number] = [foundWall.start[0] + tx, foundWall.start[1] + tz];
+            const candEnd: [number, number] = [foundWall.end[0] + tx, foundWall.end[1] + tz];
+
+            // Ensure wall stays structurally connected to outer or adjacent internal walls
+            const startConnected = isPointOnStructuralWall(candStart, limitX, limitZ, otherWalls, foundWall.id);
+            const endConnected = isPointOnStructuralWall(candEnd, limitX, limitZ, otherWalls, foundWall.id);
+
+            if (!startConnected && !endConnected) {
+              const angle = Math.atan2(candEnd[1] - candStart[1], candEnd[0] - candStart[0]);
+              const clipped = clipLineToRoomBounds(
+                (candStart[0] + candEnd[0]) / 2,
+                (candStart[1] + candEnd[1]) / 2,
+                angle,
+                limitX,
+                limitZ
+              );
+              [finalStartX, finalStartZ] = clipped.start;
+              [finalEndX, finalEndZ] = clipped.end;
+            } else {
+              [finalStartX, finalStartZ] = candStart;
+              [finalEndX, finalEndZ] = candEnd;
+            }
           } else if (draggedType === 'internalWallStart') {
-            const targetStartX = Math.max(minX, Math.min(maxX, x));
-            const targetStartZ = Math.max(minZ, Math.min(maxZ, z));
-            const dist = Math.hypot(finalEndX - targetStartX, finalEndZ - targetStartZ);
-            if (dist >= 0.1) {
-              finalStartX = targetStartX;
-              finalStartZ = targetStartZ;
+            const snapped = snapEndpointToStructuralWalls(x, z, limitX, limitZ, otherWalls, foundWall.id);
+            if (Math.hypot(finalEndX - snapped[0], finalEndZ - snapped[1]) >= 0.2) {
+              [finalStartX, finalStartZ] = snapped;
             }
           } else if (draggedType === 'internalWallEnd') {
-            const targetEndX = Math.max(minX, Math.min(maxX, x));
-            const targetEndZ = Math.max(minZ, Math.min(maxZ, z));
-            const dist = Math.hypot(targetEndX - finalStartX, targetEndZ - finalStartZ);
-            if (dist >= 0.1) {
-              finalEndX = targetEndX;
-              finalEndZ = targetEndZ;
+            const snapped = snapEndpointToStructuralWalls(x, z, limitX, limitZ, otherWalls, foundWall.id);
+            if (Math.hypot(snapped[0] - finalStartX, snapped[1] - finalStartZ) >= 0.2) {
+              [finalEndX, finalEndZ] = snapped;
             }
           } else if (draggedType === 'internalWallRotate') {
             const cx = (foundWall.start[0] + foundWall.end[0]) / 2;
@@ -671,15 +809,9 @@ export const useProjectStore = create<ProjectStore>()(
 
             const snapAngle = Math.PI / 8; // 22.5 degrees
             const snappedAngle = Math.round(nextUnsnappedAngle / snapAngle) * snapAngle;
-            const length = Math.hypot(dx, dz);
-
-            const clampX = (val: number) => Math.max(minX, Math.min(maxX, val));
-            const clampZ = (val: number) => Math.max(minZ, Math.min(maxZ, val));
-
-            finalStartX = clampX(cx - (length / 2) * Math.cos(snappedAngle));
-            finalStartZ = clampZ(cz - (length / 2) * Math.sin(snappedAngle));
-            finalEndX = clampX(cx + (length / 2) * Math.cos(snappedAngle));
-            finalEndZ = clampZ(cz + (length / 2) * Math.sin(snappedAngle));
+            const clipped = clipLineToRoomBounds(cx, cz, snappedAngle, limitX, limitZ);
+            [finalStartX, finalStartZ] = clipped.start;
+            [finalEndX, finalEndZ] = clipped.end;
           }
 
           const newLength = Math.hypot(finalEndX - finalStartX, finalEndZ - finalStartZ);
@@ -780,7 +912,9 @@ export const useProjectStore = create<ProjectStore>()(
                 foundWall as InternalWall,
                 foundFloor.level,
                 totalFloors,
-                state.dimensions.heightPerFloor
+                state.dimensions,
+                state.roof,
+                foundFloor.walls[0]?.thickness ?? 0.15
               )
             : clampOuterWallSubObject(
                 candidate,
@@ -854,10 +988,15 @@ export const useProjectStore = create<ProjectStore>()(
 
       addInternalWall: (floorId, start, end) => set((state) => {
         const id = `internal-${floorId}-${Date.now()}`;
+        const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, state.wallLayers);
+        const floor = state.floors.find((f) => f.id === floorId);
+        const existingCount = floor?.internalWalls?.length ?? 0;
+        // Stagger Z offset slightly if multiple partitions are added, always spanning left-wall to right-wall
+        const defaultZ = Math.max(-limitZ + 0.3, Math.min(limitZ - 0.3, existingCount * 0.4));
         const newInternalWall: InternalWall = {
           id,
-          start: start || [-1.0, 0],
-          end: end || [1.0, 0],
+          start: start || [-limitX, defaultZ],
+          end: end || [limitX, defaultZ],
           timberSize: { thickness: 0.04, width: 0.07 },
           liningThickness: 0.0125,
           subObjects: [],

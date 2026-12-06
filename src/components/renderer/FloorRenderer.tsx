@@ -2,9 +2,11 @@ import { Floor } from '../../types';
 import { useProjectStore } from '../../store';
 import { Shape, Path } from 'three';
 import { getMaterialProps } from './materialProps';
+import { JOIST_HEIGHT } from '../../utils/wallGeometry';
 
 export default function FloorRenderer({ floor }: { floor: Floor }) {
   const dimensions = useProjectStore((state) => state.dimensions);
+  const wallLayers = useProjectStore((state) => state.wallLayers);
   const selectObject = useProjectStore((state) => state.selectObject);
   const uiState = useProjectStore((state) => state.uiState);
   const foundation = useProjectStore((state) => state.foundation);
@@ -13,9 +15,9 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
   const floorY = floor.level * heightPerFloor;
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, floor.id, '#555555');
 
-  const wallThickness = floor.walls[0]?.thickness || 0.15;
-  const outerW = width + wallThickness * 0.70;
-  const outerD = depth + wallThickness * 0.70;
+  const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+  const outerW = width + T_total - 2 * wallLayers.outer;
+  const outerD = depth + T_total - 2 * wallLayers.outer;
 
   const floorShape = new Shape();
   floorShape.moveTo(-outerW / 2, -outerD / 2);
@@ -45,7 +47,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
     <group>
       {uiState.seeThroughMode !== 'studsOnly' && !(floor.level === 0 && foundation.type === 'screws') && (
         <mesh
-          position={[0, floorY, 0]}
+          position={[0, floorY - JOIST_HEIGHT, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           castShadow
           receiveShadow
@@ -54,7 +56,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
             selectObject(floor.id, 'floor');
           }}
         >
-          <extrudeGeometry args={[floorShape, { depth: 0.15, bevelEnabled: false }]} />
+          <extrudeGeometry args={[floorShape, { depth: JOIST_HEIGHT, bevelEnabled: false }]} />
           <meshStandardMaterial {...matProps} roughness={0.8} />
         </mesh>
       )}

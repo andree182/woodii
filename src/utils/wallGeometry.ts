@@ -6,6 +6,7 @@ import {
   RoofCoversConfig,
   SubObject,
   Wall,
+  WallLayersConfig,
 } from '../types';
 
 export const JOIST_HEIGHT = 0.14;
@@ -42,6 +43,10 @@ export interface OpeningRect {
   depth: number;
 }
 
+export function isRoofFloorEnabled(roof: Pick<RoofConfig, 'hasRoofFloor'>): boolean {
+  return roof.hasRoofFloor !== false;
+}
+
 export function getWallLength(wall: Pick<Wall | InternalWall, 'start' | 'end'>): number {
   const dx = wall.end[0] - wall.start[0];
   const dz = wall.end[1] - wall.start[1];
@@ -67,12 +72,42 @@ export function getWallDisplayTitle(wallId: string): string {
   }
 }
 
+/**
+ * Base height of standard horizontal wall framing on a given floor.
+ * - Whenever a floor slab/joist frame sits on top of this floor (either an upper floor
+ *   or an enabled attic/ceiling roof floor), wall framing stops at `heightPerFloor - JOIST_HEIGHT`
+ *   so the floor joists lie ON TOP of the double top plates without colliding.
+ * - When `hasRoofFloor === false` on the top floor, walls extend all the way to the roof seat (`heightPerFloor`).
+ */
 export function getFloorWallBaseHeight(
   floorLevel: number,
   totalFloors: number,
-  heightPerFloor: number
+  heightPerFloor: number,
+  hasRoofFloor = true
 ): number {
-  return floorLevel === totalFloors - 1 ? heightPerFloor : heightPerFloor - JOIST_HEIGHT;
+  const isTopFloor = floorLevel === totalFloors - 1;
+  if (isTopFloor && !hasRoofFloor) {
+    return heightPerFloor;
+  }
+  return heightPerFloor - JOIST_HEIGHT;
+}
+
+/**
+ * Local roof underside height (measured from the top floor's base Y = (totalFloors - 1) * heightPerFloor)
+ * at a given world X coordinate.
+ */
+export function getRoofUndersideLocalHeight(
+  worldX: number,
+  dimensions: Dimensions,
+  roof: RoofConfig,
+  wallThickness = 0.15
+): number {
+  const angleRad = (roof.inclination * Math.PI) / 180;
+  const halfGableW = dimensions.width / 2 + wallThickness / 2;
+  if (roof.type === 'flat') {
+    return dimensions.heightPerFloor + (halfGableW - worldX) * Math.tan(angleRad);
+  }
+  return dimensions.heightPerFloor + (halfGableW - Math.abs(worldX)) * Math.tan(angleRad);
 }
 
 export interface WallHeightBounds {
@@ -80,7 +115,10 @@ export interface WallHeightBounds {
   wallBaseHeight: number;
   hLeft: number;
   hRight: number;
+  hPeak?: number;
   isSloped: boolean;
+  isGablePeaked: boolean;
+  topPlateCount: 1 | 2;
 }
 
 export function getOuterWallHeightBounds(
@@ -91,33 +129,59 @@ export function getOuterWallHeightBounds(
   roof: RoofConfig
 ): WallHeightBounds {
   const isTopFloor = floorLevel === totalFloors - 1;
+  const hasRoofFloor = isRoofFloorEnabled(roof);
   const isFlatRoof = roof.type === 'flat';
   const angleRad = (roof.inclination * Math.PI) / 180;
-  const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, dimensions.heightPerFloor);
+  const baseHeight = getFloorWallBaseHeight(floorLevel, totalFloors, dimensions.heightPerFloor, hasRoofFloor);
+  const topPlateCount: 1 | 2 = isTopFloor && !hasRoofFloor ? 1 : 2;
 
   let wallBaseHeight = baseHeight;
   let hLeft = baseHeight;
   let hRight = baseHeight;
+  let hPeak: number | undefined;
   let isSloped = false;
+  let isGablePeaked = false;
 
   if (isTopFloor && isFlatRoof) {
+    // Surface height reaches up to the sloped flat roof (whether or not an intermediate attic floor exists at heightPerFloor)
+    const roofSeatBase = dimensions.heightPerFloor;
     if (wall.id === 'wall-left') {
-      wallBaseHeight = baseHeight + dimensions.width * Math.tan(angleRad);
+      wallBaseHeight = roofSeatBase + dimensions.width * Math.tan(angleRad);
       hLeft = wallBaseHeight;
       hRight = wallBaseHeight;
     } else if (wall.id === 'wall-right') {
-      wallBaseHeight = baseHeight;
+      wallBaseHeight = hasRoofFloor ? baseHeight : roofSeatBase;
+      hLeft = wallBaseHeight;
+      hRight = wallBaseHeight;
     } else if (wall.id === 'wall-front' || wall.id === 'wall-back') {
-      const hl = baseHeight + (dimensions.width + wall.thickness) * Math.tan(angleRad);
-      const hr = baseHeight;
+      const hl = roofSeatBase + (dimensions.width + wall.thickness) * Math.tan(angleRad);
+      const hr = roofSeatBase;
       const isBack = wall.id === 'wall-back';
       hLeft = isBack ? hr : hl;
       hRight = isBack ? hl : hr;
       isSloped = true;
     }
+  } else if (isTopFloor && !isFlatRoof && !hasRoofFloor) {
+    // Saddle roof with attic floor disabled: gable walls peak in the center up to the rafters
+    if (wall.id === 'wall-front' || wall.id === 'wall-back') {
+      const halfGableW = dimensions.width / 2 + wall.thickness * 0.5;
+      hLeft = dimensions.heightPerFloor;
+      hRight = dimensions.heightPerFloor;
+      hPeak = dimensions.heightPerFloor + halfGableW * Math.tan(angleRad);
+      isGablePeaked = true;
+    }
   }
 
-  return { baseHeight, wallBaseHeight, hLeft, hRight, isSloped };
+  return {
+    baseHeight,
+    wallBaseHeight,
+    hLeft,
+    hRight,
+    hPeak,
+    isSloped,
+    isGablePeaked,
+    topPlateCount,
+  };
 }
 
 export function getOuterWallHeightAt(
@@ -129,11 +193,157 @@ export function getOuterWallHeightAt(
   dimensions: Dimensions,
   roof: RoofConfig
 ): number {
+  const isTopFloor = floorLevel === totalFloors - 1;
+  const hasRoofFloor = isRoofFloorEnabled(roof);
+
+  // When an attic/ceiling floor is enabled, room openings in the top floor must stay below the ceiling floor
+  if (isTopFloor && hasRoofFloor) {
+    return dimensions.heightPerFloor - JOIST_HEIGHT;
+  }
+
   const bounds = getOuterWallHeightBounds(wall, floorLevel, totalFloors, dimensions, roof);
+  if (bounds.isGablePeaked && bounds.hPeak !== undefined && length > 0) {
+    const halfLen = length / 2;
+    const distFromCenter = Math.abs(x - halfLen);
+    const t = Math.min(1, distFromCenter / (halfLen || 1));
+    return bounds.hPeak + t * (bounds.hLeft - bounds.hPeak);
+  }
   if (bounds.isSloped && length > 0) {
     return bounds.hLeft + (x / length) * (bounds.hRight - bounds.hLeft);
   }
   return bounds.wallBaseHeight;
+}
+
+export interface InteriorRoomBounds {
+  limitX: number; // inner lining face X = width/2 - T/2
+  limitZ: number; // inner lining face Z = depth/2 - T/2
+}
+
+export function getInteriorRoomBounds(
+  dimensions: Pick<Dimensions, 'width' | 'depth'>,
+  wallLayers: WallLayersConfig
+): InteriorRoomBounds {
+  const T = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+  return {
+    limitX: Math.max(0.2, dimensions.width / 2 - T / 2),
+    limitZ: Math.max(0.2, dimensions.depth / 2 - T / 2),
+  };
+}
+
+function closestPointOnSegment(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): [number, number] {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-8) return [ax, az];
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+  return [ax + t * dx, az + t * dz];
+}
+
+/**
+ * Snaps a point onto the closest structural support target:
+ * either one of the 4 outer wall inner faces or another internal partition wall segment.
+ */
+export function snapEndpointToStructuralWalls(
+  px: number,
+  pz: number,
+  limitX: number,
+  limitZ: number,
+  otherWalls: Pick<InternalWall, 'id' | 'start' | 'end'>[] = [],
+  excludeWallId?: string
+): [number, number] {
+  const cx = Math.max(-limitX, Math.min(limitX, px));
+  const cz = Math.max(-limitZ, Math.min(limitZ, pz));
+
+  const candidates: { pt: [number, number]; dist: number; priority: number }[] = [
+    { pt: [-limitX, cz], dist: Math.abs(cx - -limitX), priority: 1 },
+    { pt: [limitX, cz], dist: Math.abs(cx - limitX), priority: 1 },
+    { pt: [cx, -limitZ], dist: Math.abs(cz - -limitZ), priority: 1 },
+    { pt: [cx, limitZ], dist: Math.abs(cz - limitZ), priority: 1 },
+  ];
+
+  for (const w of otherWalls) {
+    if (w.id === excludeWallId) continue;
+    const pt = closestPointOnSegment(cx, cz, w.start[0], w.start[1], w.end[0], w.end[1]);
+    const dist = Math.hypot(cx - pt[0], cz - pt[1]);
+    // Prefer snapping to an internal wall when explicitly close to it (< 20cm)
+    candidates.push({ pt, dist, priority: dist < 0.2 ? 0 : 2 });
+  }
+
+  candidates.sort((a, b) => {
+    if (a.dist < 0.2 && b.dist < 0.2 && a.priority !== b.priority) {
+      return a.priority - b.priority;
+    }
+    return a.dist - b.dist;
+  });
+
+  return candidates[0].pt;
+}
+
+/**
+ * Clips an infinite line passing through (cx, cz) in direction (cosA, sinA)
+ * against the interior room rectangle [-limitX, +limitX] × [-limitZ, +limitZ]
+ * so the wall spans cleanly from outer wall to outer wall.
+ */
+export function clipLineToRoomBounds(
+  cx: number,
+  cz: number,
+  angleRad: number,
+  limitX: number,
+  limitZ: number
+): { start: [number, number]; end: [number, number] } {
+  const safeCx = Math.max(-limitX + 0.05, Math.min(limitX - 0.05, cx));
+  const safeCz = Math.max(-limitZ + 0.05, Math.min(limitZ - 0.05, cz));
+  const dx = Math.cos(angleRad);
+  const dz = Math.sin(angleRad);
+
+  let tMin = -Infinity;
+  let tMax = Infinity;
+
+  if (Math.abs(dx) > 1e-6) {
+    const t1 = (-limitX - safeCx) / dx;
+    const t2 = (limitX - safeCx) / dx;
+    tMin = Math.max(tMin, Math.min(t1, t2));
+    tMax = Math.min(tMax, Math.max(t1, t2));
+  }
+  if (Math.abs(dz) > 1e-6) {
+    const t1 = (-limitZ - safeCz) / dz;
+    const t2 = (limitZ - safeCz) / dz;
+    tMin = Math.max(tMin, Math.min(t1, t2));
+    tMax = Math.min(tMax, Math.max(t1, t2));
+  }
+
+  return {
+    start: [safeCx + tMin * dx, safeCz + tMin * dz],
+    end: [safeCx + tMax * dx, safeCz + tMax * dz],
+  };
+}
+
+export function isPointOnStructuralWall(
+  pt: [number, number],
+  limitX: number,
+  limitZ: number,
+  otherWalls: Pick<InternalWall, 'id' | 'start' | 'end'>[] = [],
+  excludeWallId?: string,
+  tol = 0.015
+): boolean {
+  if (Math.abs(Math.abs(pt[0]) - limitX) <= tol || Math.abs(Math.abs(pt[1]) - limitZ) <= tol) {
+    return true;
+  }
+  for (const w of otherWalls) {
+    if (w.id === excludeWallId) continue;
+    const cp = closestPointOnSegment(pt[0], pt[1], w.start[0], w.start[1], w.end[0], w.end[1]);
+    if (Math.hypot(pt[0] - cp[0], pt[1] - cp[1]) <= tol) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function clampSubObjectHorizontal(
@@ -158,9 +368,10 @@ export function clampSubObjectHorizontal(
 export function clampSubObjectVertical(
   obj: Pick<SubObject, 'type' | 'height' | 'elevation'>,
   localWallHeight: number,
-  lumberThickness = DEFAULT_LUMBER_THICKNESS
+  lumberThickness = DEFAULT_LUMBER_THICKNESS,
+  topPlateCount: 1 | 2 = 2
 ): { height: number; elevation: number } {
-  const topClearance = lumberThickness * 2 + HEADER_THICKNESS;
+  const topClearance = lumberThickness * topPlateCount + HEADER_THICKNESS;
   const defaultElevation = obj.type === 'window' ? 0.9 : 0;
   const currentElevation = obj.elevation !== undefined ? obj.elevation : defaultElevation;
 
@@ -189,7 +400,8 @@ export function clampSubObject(
   wallLength: number,
   wallThickness: number,
   getLocalHeight: (pos: number) => number,
-  lumberThickness = DEFAULT_LUMBER_THICKNESS
+  lumberThickness = DEFAULT_LUMBER_THICKNESS,
+  topPlateCount: 1 | 2 = 2
 ): SubObject {
   const { width, position } = clampSubObjectHorizontal(
     obj.width,
@@ -200,7 +412,8 @@ export function clampSubObject(
   const { height, elevation } = clampSubObjectVertical(
     obj,
     getLocalHeight(position),
-    lumberThickness
+    lumberThickness,
+    topPlateCount
   );
   return { ...obj, width, position, height, elevation };
 }

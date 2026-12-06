@@ -1,10 +1,11 @@
 import { useProjectStore } from '../../store';
 import { InsulationConfig, ProjectState, SideCoverConfig } from '../../types';
-import { DEFAULT_INSULATION_CONFIG } from '../../utils/wallGeometry';
+import { DEFAULT_INSULATION_CONFIG, isRoofFloorEnabled } from '../../utils/wallGeometry';
 
 export default function GlobalTab() {
   const {
     dimensions,
+    roof,
     foundation,
     wallLayers,
     wallPreset,
@@ -14,6 +15,7 @@ export default function GlobalTab() {
     insulation: rawInsulation,
 
     setDimensions,
+    setRoofConfig,
     setFoundationConfig,
     setWallLayers,
     setWallPreset,
@@ -543,6 +545,18 @@ export default function GlobalTab() {
             />
             <label htmlFor="floor-blocking-toggle" style={{ fontSize: '11px', color: '#ccc', cursor: 'pointer' }}>
               Staggered Floor Blocking
+            </label>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input
+              type="checkbox"
+              id="roof-floor-toggle"
+              checked={isRoofFloorEnabled(roof)}
+              onChange={(e) => setRoofConfig({ hasRoofFloor: e.target.checked })}
+              style={{ cursor: 'pointer' }}
+            />
+            <label htmlFor="roof-floor-toggle" style={{ fontSize: '11px', color: '#ccc', cursor: 'pointer' }}>
+              Attic / Ceiling Floor (uncheck so studs extend to roof)
             </label>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

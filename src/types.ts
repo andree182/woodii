@@ -57,6 +57,7 @@ export interface RoofConfig {
   overhang: number;    // eave overhang past left/right walls in meters (X axis)
   gableOverhang?: number; // gable overhang past front/back walls in meters (Z axis)
   collarTieHeight?: number; // vertical height of saddle roof collar ties above wall top plate in meters
+  hasRoofFloor?: boolean; // whether attic/ceiling floor slab & joists are present (default true)
   thickness: number;   // thickness of roof layers in meters
   constructionWidth: number; // beam width (e.g. 0.1m)
   roofOpening?: {

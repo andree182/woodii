@@ -1,7 +1,7 @@
 import { useProjectStore } from '../../store';
 import { DoubleSide, FrontSide, Shape } from 'three';
 import { getMaterialProps } from './materialProps';
-import { DEFAULT_ROOF_COVERS } from '../../utils/wallGeometry';
+import { DEFAULT_ROOF_COVERS, isRoofFloorEnabled } from '../../utils/wallGeometry';
 import {
   SHINGLE_THICKNESS,
   computeShingleRows,
@@ -354,8 +354,8 @@ export default function RoofRenderer() {
           </>
         )}
 
-        {/* Gable wall fillings */}
-        {!matProps.wireframe && (() => {
+        {/* Gable wall fillings (rendered here only when attic floor separates top floor from gable; otherwise WallRenderer draws full vaulted gable walls) */}
+        {!matProps.wireframe && isRoofFloorEnabled(roof) && (() => {
           const { outer, middle, inner } = wallLayers;
           const T = outer + middle + inner;
           const isSelected = uiState.selectedId === 'roof';

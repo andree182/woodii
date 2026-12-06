@@ -1,11 +1,15 @@
 import { describe, it, expect } from './testUtils';
 import {
+  JOIST_HEIGHT,
   clampOpeningRect,
   clampSubObject,
+  clipLineToRoomBounds,
+  getInteriorRoomBounds,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
 } from '../../wallGeometry';
 import { generateWalls } from '../wallGenerator';
+import { generateFloorJoists } from '../floorGenerator';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 
@@ -74,28 +78,41 @@ function makeProjectState(overrides?: Partial<ProjectState>): ProjectState {
 }
 
 describe('Wall Geometry & Framing Invariants', () => {
-  it('computes consistent flat-roof sloped heights across all four outer walls', () => {
+  it('computes consistent flat-roof sloped heights when open to roof vs below ceiling floor', () => {
     const dimensions = { width: 4.0, depth: 3.0, heightPerFloor: 2.4 };
-    const roof = { type: 'flat' as const, inclination: 10, overhang: 0.3, thickness: 0.2, constructionWidth: 0.1 };
+    const openRoof = {
+      type: 'flat' as const,
+      inclination: 10,
+      overhang: 0.3,
+      hasRoofFloor: false,
+      thickness: 0.2,
+      constructionWidth: 0.1,
+    };
     const tan10 = Math.tan((10 * Math.PI) / 180);
     const thickness = 0.15;
 
-    const leftBounds = getOuterWallHeightBounds({ id: 'wall-left', thickness }, 0, 1, dimensions, roof);
-    const rightBounds = getOuterWallHeightBounds({ id: 'wall-right', thickness }, 0, 1, dimensions, roof);
+    const leftBounds = getOuterWallHeightBounds({ id: 'wall-left', thickness }, 0, 1, dimensions, openRoof);
+    const rightBounds = getOuterWallHeightBounds({ id: 'wall-right', thickness }, 0, 1, dimensions, openRoof);
     expect(leftBounds.wallBaseHeight).toBeCloseTo(2.4 + 4.0 * tan10, 4);
     expect(rightBounds.wallBaseHeight).toBeCloseTo(2.4, 4);
+    expect(leftBounds.topPlateCount).toBe(1);
 
     // Front wall goes left->right (high->low), back wall goes right->left (low->high)
     const frontLen = dimensions.width + thickness;
-    const frontStart = getOuterWallHeightAt({ id: 'wall-front', thickness }, 0, frontLen, 0, 1, dimensions, roof);
-    const frontEnd = getOuterWallHeightAt({ id: 'wall-front', thickness }, frontLen, frontLen, 0, 1, dimensions, roof);
-    const backStart = getOuterWallHeightAt({ id: 'wall-back', thickness }, 0, frontLen, 0, 1, dimensions, roof);
-    const backEnd = getOuterWallHeightAt({ id: 'wall-back', thickness }, frontLen, frontLen, 0, 1, dimensions, roof);
+    const frontStart = getOuterWallHeightAt({ id: 'wall-front', thickness }, 0, frontLen, 0, 1, dimensions, openRoof);
+    const frontEnd = getOuterWallHeightAt({ id: 'wall-front', thickness }, frontLen, frontLen, 0, 1, dimensions, openRoof);
+    const backStart = getOuterWallHeightAt({ id: 'wall-back', thickness }, 0, frontLen, 0, 1, dimensions, openRoof);
+    const backEnd = getOuterWallHeightAt({ id: 'wall-back', thickness }, frontLen, frontLen, 0, 1, dimensions, openRoof);
 
     expect(frontStart).toBeCloseTo(2.4 + frontLen * tan10, 4);
     expect(frontEnd).toBeCloseTo(2.4, 4);
     expect(backStart).toBeCloseTo(2.4, 4);
     expect(backEnd).toBeCloseTo(2.4 + frontLen * tan10, 4);
+
+    // With attic/ceiling floor enabled, room height is capped below the ceiling joists (heightPerFloor - 0.14)
+    const atticRoof = { ...openRoof, hasRoofFloor: true };
+    const cappedH = getOuterWallHeightAt({ id: 'wall-front', thickness }, 1.0, frontLen, 0, 1, dimensions, atticRoof);
+    expect(cappedH).toBeCloseTo(2.4 - JOIST_HEIGHT, 4);
   });
 
   it('clamps openings inside corner studs and below top plate + header clearance', () => {
@@ -212,5 +229,120 @@ describe('Wall Geometry & Framing Invariants', () => {
     expect(intTop1.size[0]).toBeCloseTo(2.0, 4);
     expect(intTop2.size[0]).toBeCloseTo(2.0, 4);
     expect(intTop1.size[2]).toBeCloseTo(0.07, 4);
+  });
+
+  it('places roof-floor rim/joist framing strictly ON TOP of wall double top plates without overlap', () => {
+    for (const roofType of ['saddle', 'flat'] as const) {
+      const state = makeProjectState({
+        roof: {
+          type: roofType,
+          inclination: 12,
+          overhang: 0.3,
+          hasRoofFloor: true,
+          thickness: 0.2,
+          constructionWidth: 0.1,
+        },
+      });
+
+      const walls = generateWalls(state);
+      const floors = generateFloorJoists(state);
+
+      const isRoofFloorMember = (id: string) =>
+        /^floor-(?:rim-front|rim-back|trimmer-left|trimmer-right|header-front|header-back)-1$|^floor-(?:joist|blocking)-1-/.test(id);
+      const roofFloorJoists = floors.filter((m) => isRoofFloorMember(m.id));
+      expect(roofFloorJoists.length).toBeGreaterThan(2);
+
+      const roofFloorBottomY = Math.min(...roofFloorJoists.map((j) => j.position[1] - j.size[1] / 2));
+      const roofFloorTopY = Math.max(...roofFloorJoists.map((j) => j.position[1] + j.size[1] / 2));
+      expect(roofFloorBottomY).toBeCloseTo(2.4 - JOIST_HEIGHT, 4);
+      expect(roofFloorTopY).toBeCloseTo(2.4, 4);
+
+      // Every room wall top plate must finish at or below roofFloorBottomY (2.26m)
+      const roomTopPlates = walls.filter((m) => m.id.startsWith('wall-top-plate-'));
+      expect(roomTopPlates.length).toBe(8);
+      for (const p of roomTopPlates) {
+        const plateTopY = p.position[1] + p.size[1] / 2;
+        if (plateTopY > roofFloorBottomY + 1e-4) {
+          throw new Error(`Top plate ${p.id} (topY=${plateTopY}) collides with roof floor (bottomY=${roofFloorBottomY})`);
+        }
+      }
+
+      // On sloped flat roof, parapet framing must sit strictly ON TOP of roofFloorTopY (2.40m)
+      if (roofType === 'flat') {
+        const parapetMembers = walls.filter((m) => m.id.startsWith('wall-parapet-'));
+        expect(parapetMembers.length).toBeGreaterThan(2);
+        for (const pm of parapetMembers) {
+          const pmBottomY = pm.position[1] - pm.size[1] / 2;
+          if (pmBottomY < roofFloorTopY - 1e-4) {
+            throw new Error(`Parapet member ${pm.id} (bottomY=${pmBottomY}) overlaps roof floor (topY=${roofFloorTopY})`);
+          }
+        }
+      }
+    }
+  });
+
+  it('omits roof floor & double top plates and extends studs directly to the roof when hasRoofFloor is false', () => {
+    for (const roofType of ['flat', 'saddle'] as const) {
+      const state = makeProjectState({
+        roof: {
+          type: roofType,
+          inclination: 8,
+          overhang: 0.3,
+          hasRoofFloor: false,
+          thickness: 0.2,
+          constructionWidth: 0.1,
+        },
+      });
+
+      const floorMembers = generateFloorJoists(state);
+      const isRoofFloorMember = (id: string) =>
+        /^floor-(?:rim-front|rim-back|trimmer-left|trimmer-right|header-front|header-back)-1$|^floor-(?:joist|blocking)-1-/.test(id);
+      const roofFloorMembers = floorMembers.filter((m) => isRoofFloorMember(m.id));
+      expect(roofFloorMembers.length).toBe(0);
+
+      const wallMembers = generateWalls(state);
+      // Must NOT generate any lower double top plate (`wall-top-plate-2`)
+      const doublePlates = wallMembers.filter((m) => m.id.includes('wall-top-plate-2'));
+      expect(doublePlates.length).toBe(0);
+
+      // Right eave wall studs must reach all the way up to 2.40 - 0.04 (single top plate) = 2.36m
+      const rightStartStud = wallMembers.find((m) => m.id === 'wall-stud-start-floor-0-wall-right')!;
+      const studTopY = rightStartStud.position[1] + rightStartStud.size[1] / 2;
+      expect(studTopY).toBeCloseTo(2.4 - 0.04, 4);
+    }
+  });
+
+  it('connects internal partition framing flush to outer wall framing across inner lining and adds T-junction studs', () => {
+    const wallLayers = { outer: 0.02, middle: 0.10, inner: 0.05 };
+    const state = makeProjectState({ wallLayers });
+    const { limitX, limitZ } = getInteriorRoomBounds(state.dimensions, wallLayers);
+    // Z = 0.9m is clear of the default 1.0m side window centered at Z = 0 on wall-right
+    const clipped = clipLineToRoomBounds(0, 0.9, 0, limitX, limitZ);
+
+    state.floors[0].internalWalls = [
+      {
+        id: 'internal-floor-0-1',
+        start: clipped.start,
+        end: clipped.end,
+        timberSize: { thickness: 0.04, width: 0.07 },
+        liningThickness: 0.0125,
+        subObjects: [],
+      },
+    ];
+
+    const members = generateWalls(state);
+    const intTopPlate = members.find(
+      (m) => m.wallId === 'internal-floor-0-1' && m.id.includes('wall-top-plate-1')
+    )!;
+
+    // Outer wall inner framing face is at ±(limitX + inner)
+    const expectedFrameSpan = 2 * (limitX + wallLayers.inner);
+    expect(intTopPlate.size[0]).toBeCloseTo(expectedFrameSpan, 4);
+
+    // Both left and right outer walls must receive 2 T-junction backing studs where the partition connects
+    const leftTJunction = members.filter((m) => m.wallId === 'wall-left' && m.id.includes('tjunction'));
+    const rightTJunction = members.filter((m) => m.wallId === 'wall-right' && m.id.includes('tjunction'));
+    expect(leftTJunction.length).toBe(2);
+    expect(rightTJunction.length).toBe(2);
   });
 });

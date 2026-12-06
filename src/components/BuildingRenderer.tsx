@@ -6,11 +6,13 @@ import InternalWallRenderer from './renderer/InternalWallRenderer';
 import RoofRenderer from './renderer/RoofRenderer';
 import FramingRenderer from './renderer/FramingRenderer';
 import { getMaterialProps } from './renderer/materialProps';
+import { JOIST_HEIGHT, isRoofFloorEnabled } from '../utils/wallGeometry';
 
 export default function BuildingRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
   const roof = useProjectStore((state) => state.roof);
+  const wallLayers = useProjectStore((state) => state.wallLayers);
   const uiState = useProjectStore((state) => state.uiState);
   const selectObject = useProjectStore((state) => state.selectObject);
 
@@ -43,11 +45,11 @@ export default function BuildingRenderer() {
       ))}
 
       {/* Ceiling Floor Slab (Attic floor / floor of roof) */}
-      {uiState.viewMode !== 'topDown' && (uiState.currentFloorView === -1 || uiState.currentFloorView === totalFloors) && (() => {
+      {isRoofFloorEnabled(roof) && uiState.viewMode !== 'topDown' && (uiState.currentFloorView === -1 || uiState.currentFloorView === totalFloors) && (() => {
         const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, 'floor-roof', '#666666');
-        const wallThickness = floors[0]?.walls[0]?.thickness || 0.15;
-        const outerW = width + wallThickness * 0.70;
-        const outerD = depth + wallThickness * 0.70;
+        const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
+        const outerW = width + T_total - 2 * wallLayers.outer;
+        const outerD = depth + T_total - 2 * wallLayers.outer;
 
         const ceilingShape = new Shape();
         ceilingShape.moveTo(-outerW / 2, -outerD / 2);
@@ -76,7 +78,7 @@ export default function BuildingRenderer() {
           <group key="floor-roof-group">
             {uiState.seeThroughMode !== 'studsOnly' && (
               <mesh
-                position={[0, topElevation, 0]}
+                position={[0, topElevation - JOIST_HEIGHT, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 castShadow
                 receiveShadow
@@ -85,7 +87,7 @@ export default function BuildingRenderer() {
                   selectObject('floor-roof', 'floor');
                 }}
               >
-                <extrudeGeometry args={[ceilingShape, { depth: 0.15, bevelEnabled: false }]} />
+                <extrudeGeometry args={[ceilingShape, { depth: JOIST_HEIGHT, bevelEnabled: false }]} />
                 <meshStandardMaterial {...matProps} roughness={0.8} />
               </mesh>
             )}

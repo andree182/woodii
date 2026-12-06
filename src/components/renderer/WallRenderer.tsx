@@ -4,9 +4,11 @@ import { DoubleSide, FrontSide, Shape, Path, Plane, Vector3 } from 'three';
 import { useThree } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
+  JOIST_HEIGHT,
   clampSubObjectVertical,
   getOuterWallHeightAt,
   getOuterWallHeightBounds,
+  isRoofFloorEnabled,
 } from '../../utils/wallGeometry';
 import { capturePointer, releasePointer, setControlsEnabled } from './interactionUtils';
 
@@ -51,21 +53,53 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
 
   const wallId = `${floorId}-${wall.id}`;
   const isTopFloor = level === totalFloors - 1;
+  const hasRoofFloor = isRoofFloorEnabled(roof);
   const bounds = getOuterWallHeightBounds(wall, level, totalFloors, dimensions, roof);
   const customHeight = bounds.wallBaseHeight;
+  const maxSurfaceHeight = Math.max(
+    bounds.wallBaseHeight,
+    bounds.hLeft,
+    bounds.hRight,
+    bounds.hPeak ?? 0
+  );
 
-  const getLocalWallHeightAt = (x: number, yHeightOffset = 0) =>
-    getOuterWallHeightAt(wall, x, length, level, totalFloors, dimensions, roof) + yHeightOffset;
+  const getSurfaceHeightAt = (x: number, isOuterCladding = false): number => {
+    if (!isTopFloor) {
+      return (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0);
+    }
+    if (hasRoofFloor) {
+      if (roof.type === 'saddle' || wall.id === 'wall-right') {
+        return (heightPerFloor - JOIST_HEIGHT) + (isOuterCladding ? JOIST_HEIGHT : 0);
+      }
+      if (bounds.isSloped && length > 0) {
+        return bounds.hLeft + (x / length) * (bounds.hRight - bounds.hLeft);
+      }
+      return bounds.wallBaseHeight;
+    }
+    if (bounds.isGablePeaked && bounds.hPeak !== undefined && length > 0) {
+      const halfLen = length / 2;
+      const t = Math.min(1, Math.abs(x - halfLen) / (halfLen || 1));
+      return bounds.hPeak + t * (bounds.hLeft - bounds.hPeak);
+    }
+    if (bounds.isSloped && length > 0) {
+      return bounds.hLeft + (x / length) * (bounds.hRight - bounds.hLeft);
+    }
+    return bounds.wallBaseHeight;
+  };
 
-  const createWallShape = (xStartOffset: number, xEndOffset: number, yHeightOffset = 0) => {
+  const getLocalWallHeightAt = (x: number) =>
+    getOuterWallHeightAt(wall, x, length, level, totalFloors, dimensions, roof);
+
+  const createWallShape = (xStartOffset: number, xEndOffset: number, isOuterCladding = false) => {
     const shape = new Shape();
+    const xRight = length - xEndOffset;
     shape.moveTo(xStartOffset, 0);
-    shape.lineTo(length - xEndOffset, 0);
-
-    const yStartTop = getLocalWallHeightAt(xStartOffset, yHeightOffset);
-    const yEndTop = getLocalWallHeightAt(length - xEndOffset, yHeightOffset);
-    shape.lineTo(length - xEndOffset, yEndTop);
-    shape.lineTo(xStartOffset, yStartTop);
+    shape.lineTo(xRight, 0);
+    shape.lineTo(xRight, getSurfaceHeightAt(xRight, isOuterCladding));
+    if (!hasRoofFloor && bounds.isGablePeaked && xStartOffset < length / 2 && xRight > length / 2) {
+      shape.lineTo(length / 2, getSurfaceHeightAt(length / 2, isOuterCladding));
+    }
+    shape.lineTo(xStartOffset, getSurfaceHeightAt(xStartOffset, isOuterCladding));
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
@@ -96,20 +130,33 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
     return shape;
   };
 
-  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number, yHeightOffset = 0) => {
+  const createPanelShape = (xStart: number, xEnd: number, yStart: number, yHeight: number, isOuterCladding = false) => {
     const shape = new Shape();
 
-    const yTopStart = Math.min(yStart + yHeight, getLocalWallHeightAt(xStart, yHeightOffset));
-    const yTopEnd = Math.min(yStart + yHeight, getLocalWallHeightAt(xEnd, yHeightOffset));
+    const roofStart = getSurfaceHeightAt(xStart, isOuterCladding);
+    const roofEnd = getSurfaceHeightAt(xEnd, isOuterCladding);
+    const hasPeakInSpan = !hasRoofFloor && bounds.isGablePeaked && xStart < length / 2 && xEnd > length / 2;
+    const roofPeak = hasPeakInSpan ? getSurfaceHeightAt(length / 2, isOuterCladding) : 0;
 
-    if (yTopStart <= yStart && yTopEnd <= yStart) {
+    const yTopStart = Math.min(yStart + yHeight, roofStart);
+    const yTopEnd = Math.min(yStart + yHeight, roofEnd);
+    const yTopPeak = hasPeakInSpan ? Math.min(yStart + yHeight, roofPeak) : 0;
+
+    if (yTopStart <= yStart && yTopEnd <= yStart && (!hasPeakInSpan || yTopPeak <= yStart)) {
       return null;
     }
 
     shape.moveTo(xStart, yStart);
     shape.lineTo(xEnd, yStart);
-    shape.lineTo(xEnd, yTopEnd);
-    shape.lineTo(xStart, yTopStart);
+    if (yTopEnd > yStart) {
+      shape.lineTo(xEnd, yTopEnd);
+    }
+    if (hasPeakInSpan && yTopPeak > yStart) {
+      shape.lineTo(length / 2, yTopPeak);
+    }
+    if (yTopStart > yStart) {
+      shape.lineTo(xStart, yTopStart);
+    }
     shape.closePath();
 
     wall.subObjects.forEach((obj) => {
@@ -191,8 +238,9 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
           const sheetH = config.width;   
           const gap = isPanel ? 0.003 : (config.gap || 0.01);
 
-          const yHeightOffset = layer.suffix === 'outer' && !isTopFloor ? 0.14 : 0;
-          const maxH = customHeight + yHeightOffset;
+          const isOuterCladding = layer.suffix === 'outer';
+          const extraCladding = isOuterCladding && (!isTopFloor || hasRoofFloor) ? JOIST_HEIGHT : 0;
+          const maxH = maxSurfaceHeight + extraCladding;
           const numRows = Math.ceil(maxH / (sheetH + gap));
 
           const layerColor = isSelected ? '#ff8c00' : (
@@ -218,7 +266,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               const xEnd = Math.min(xMax, px + sheetW);
 
               if (xEnd - xStart > 0.02) {
-                const shape = createPanelShape(xStart, xEnd, py, ph, yHeightOffset);
+                const shape = createPanelShape(xStart, xEnd, py, ph, isOuterCladding);
                 if (shape) {
                   panels.push(
                     <mesh
@@ -266,7 +314,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               const layerColor = isSelected ? '#ff8c00' : layer.color;
               const layerOpacity = isSelected ? Math.min(1.0, layer.opacity + 0.15) : layer.opacity;
               const isTransparent = mode === 'seeThrough';
-              const shape = createWallShape(layer.xStartOffset, layer.xEndOffset, layer.suffix === 'outer' && !isTopFloor ? 0.14 : 0);
+              const shape = createWallShape(layer.xStartOffset, layer.xEndOffset, layer.suffix === 'outer');
 
               return (
                 <mesh
@@ -343,7 +391,9 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
         const localWallHeightAtObj = getLocalWallHeightAt(rawObj.position);
         const { height: clampedHeight, elevation: clampedElevation } = clampSubObjectVertical(
           rawObj,
-          localWallHeightAtObj
+          localWallHeightAtObj,
+          undefined,
+          bounds.topPlateCount
         );
 
         const obj = { ...rawObj, height: clampedHeight, elevation: clampedElevation };

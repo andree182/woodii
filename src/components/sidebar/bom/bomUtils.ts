@@ -88,6 +88,9 @@ export const getWallMemberDetails = (member: FramingMember, wall: AnyWall) => {
   else if (member.id.includes('top-plate-2')) role = 'Top Plate (Lower)';
   else if (member.id.includes('stud-start') || member.id.includes('stud-end')) role = 'Corner Stud';
   else if (member.id.includes('corner-backing')) role = 'Corner Backing Stud';
+  else if (member.id.includes('tjunction')) role = 'T-Junction Backing Stud';
+  else if (member.id.includes('wall-parapet') && member.type === 'plate') role = 'Parapet Plate';
+  else if (member.id.includes('wall-parapet') && member.type === 'stud') role = 'Parapet Stud';
   else if (member.id.includes('spaced')) role = 'Common Stud';
   else if (member.id.includes('king')) role = 'King Stud';
   else if (member.id.includes('jack')) role = 'Jack Stud';
@@ -126,9 +129,18 @@ export const generateWallSVGString = (
   svgId: string
 ) => {
   const wallLength = getWallLength(wall);
+  let maxTopY = heightPerFloor;
+  wallMembers.forEach((m) => {
+    const localY = m.position[1] - floorLevel * heightPerFloor;
+    const approxHalfH = m.type === 'stud' ? Math.max(...m.size) / 2 : m.size[1] / 2;
+    if (localY + approxHalfH > maxTopY) {
+      maxTopY = localY + approxHalfH;
+    }
+  });
+  const effectiveHeight = maxTopY;
   const margin = 0.35;
   const svgWidth = wallLength + margin * 2;
-  const svgHeight = heightPerFloor + margin * 2;
+  const svgHeight = effectiveHeight + margin * 2;
 
   // Decide colors based on print variant
   const bgColor = isPrintVariant ? '#ffffff' : '#151515';
@@ -142,7 +154,7 @@ export const generateWallSVGString = (
     const w = obj.width;
     const h = obj.height;
     const x = obj.position - w / 2;
-    const y = heightPerFloor - (obj.elevation !== undefined ? obj.elevation : (obj.type === 'window' ? 0.9 : 0)) - h;
+    const y = effectiveHeight - (obj.elevation !== undefined ? obj.elevation : (obj.type === 'window' ? 0.9 : 0)) - h;
     openingsStr += `
       <g>
         <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(255, 140, 0, 0.04)" stroke="rgba(255, 140, 0, 0.25)" stroke-width="0.012" stroke-dasharray="0.04, 0.02" />
@@ -170,12 +182,12 @@ export const generateWallSVGString = (
       w = thickness;
       h = details.len;
       x = details.localX - w / 2;
-      y = heightPerFloor - localY - h / 2;
+      y = effectiveHeight - localY - h / 2;
     } else {
       w = details.len;
       h = mH;
       x = details.localX - w / 2;
-      y = heightPerFloor - localY - h / 2;
+      y = effectiveHeight - localY - h / 2;
     }
 
     const idNum = getCutIdentifier(details.nominal, details.len);
@@ -275,25 +287,25 @@ export const generateWallSVGString = (
         </pattern>
       </defs>
       <rect x="${-margin}" y="${-margin}" width="${svgWidth}" height="${svgHeight}" fill="url(#grid-${svgId})" />
-      <rect x="0" y="0" width="${wallLength}" height="${heightPerFloor}" fill="rgba(0,0,0,0.01)" stroke="${outlineStroke}" stroke-width="0.01" />
+      <rect x="0" y="0" width="${wallLength}" height="${effectiveHeight}" fill="rgba(0,0,0,0.01)" stroke="${outlineStroke}" stroke-width="0.01" />
       ${openingsStr}
       ${membersStr}
       ${topDimensionChainStr}
       <!-- Bottom Dimension -->
       <g>
-        <line x1="0" y1="${heightPerFloor + 0.18}" x2="${wallLength}" y2="${heightPerFloor + 0.18}" stroke="${dimColor}" stroke-width="0.005" />
-        <line x1="0" y1="${heightPerFloor + 0.12}" x2="0" y2="${heightPerFloor + 0.24}" stroke="${dimColor}" stroke-width="0.005" />
-        <line x1="${wallLength}" y1="${heightPerFloor + 0.12}" x2="${wallLength}" y2="${heightPerFloor + 0.24}" stroke="${dimColor}" stroke-width="0.005" />
-        <rect x="${wallLength / 2 - 0.25}" y="${heightPerFloor + 0.1}" width="0.5" height="0.16" fill="${bgColor}" />
-        <text x="${wallLength / 2}" y="${heightPerFloor + 0.21}" font-size="0.09" fill="${dimColor}" font-weight="600" text-anchor="middle" dominant-baseline="middle" style="font-family: sans-serif;">${wallLength.toFixed(2)}m</text>
+        <line x1="0" y1="${effectiveHeight + 0.18}" x2="${wallLength}" y2="${effectiveHeight + 0.18}" stroke="${dimColor}" stroke-width="0.005" />
+        <line x1="0" y1="${effectiveHeight + 0.12}" x2="0" y2="${effectiveHeight + 0.24}" stroke="${dimColor}" stroke-width="0.005" />
+        <line x1="${wallLength}" y1="${effectiveHeight + 0.12}" x2="${wallLength}" y2="${effectiveHeight + 0.24}" stroke="${dimColor}" stroke-width="0.005" />
+        <rect x="${wallLength / 2 - 0.25}" y="${effectiveHeight + 0.1}" width="0.5" height="0.16" fill="${bgColor}" />
+        <text x="${wallLength / 2}" y="${effectiveHeight + 0.21}" font-size="0.09" fill="${dimColor}" font-weight="600" text-anchor="middle" dominant-baseline="middle" style="font-family: sans-serif;">${wallLength.toFixed(2)}m</text>
       </g>
       <!-- Left Dimension -->
       <g>
-        <line x1="-0.18" y1="0" x2="-0.18" y2="${heightPerFloor}" stroke="${dimColor}" stroke-width="0.005" />
+        <line x1="-0.18" y1="0" x2="-0.18" y2="${effectiveHeight}" stroke="${dimColor}" stroke-width="0.005" />
         <line x1="-0.24" y1="0" x2="-0.12" y2="0" stroke="${dimColor}" stroke-width="0.005" />
-        <line x1="-0.24" y1="${heightPerFloor}" x2="-0.12" y2="${heightPerFloor}" stroke="${dimColor}" stroke-width="0.005" />
-        <rect x="-0.28" y="${heightPerFloor / 2 - 0.25}" width="0.2" height="0.5" fill="${bgColor}" />
-        <text x="-0.2" y="${heightPerFloor / 2}" font-size="0.09" fill="${dimColor}" font-weight="600" text-anchor="middle" transform="rotate(-90, -0.2, ${heightPerFloor / 2})" style="font-family: sans-serif;">${heightPerFloor.toFixed(2)}m</text>
+        <line x1="-0.24" y1="${effectiveHeight}" x2="-0.12" y2="${effectiveHeight}" stroke="${dimColor}" stroke-width="0.005" />
+        <rect x="-0.28" y="${effectiveHeight / 2 - 0.25}" width="0.2" height="0.5" fill="${bgColor}" />
+        <text x="-0.2" y="${effectiveHeight / 2}" font-size="0.09" fill="${dimColor}" font-weight="600" text-anchor="middle" transform="rotate(-90, -0.2, ${effectiveHeight / 2})" style="font-family: sans-serif;">${effectiveHeight.toFixed(2)}m</text>
       </g>
     </svg>
   `;

@@ -1,14 +1,16 @@
 import { ProjectState } from '../../types';
 import { FramingMember, getWallLayers } from '../framingEngine';
+import { isRoofFloorEnabled } from '../wallGeometry';
 
 export function generateFloorJoists(state: ProjectState): FramingMember[] {
   const members: FramingMember[] = [];
   const { width, depth, heightPerFloor } = state.dimensions;
   const totalFloors = state.floors.length;
+  const maxFloorLevel = isRoofFloorEnabled(state.roof) ? totalFloors : totalFloors - 1;
   const joistThickness = 0.04;
   const joistHeight = 0.14; // 2x6 floor joists
 
-  for (let level = 0; level <= totalFloors; level++) {
+  for (let level = 0; level <= maxFloorLevel; level++) {
     const floorY = level * heightPerFloor;
 
     // Find the floor at this level (or the top-most floor if level = totalFloors)
