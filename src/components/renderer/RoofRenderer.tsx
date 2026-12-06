@@ -73,7 +73,7 @@ export default function RoofRenderer() {
       if (w <= 0.01) continue;
 
       boards.push(
-        <mesh key={`soffit-${i}`} position={[bx + w / 2, -boardT / 2, 0]}>
+        <mesh key={`soffit-${i}`} position={[bx + w / 2, -0.0015 - boardT / 2, 0]}>
           <boxGeometry args={[w, boardT, lengthZ]} />
           <meshStandardMaterial color={color} roughness={0.7} />
         </mesh>
@@ -113,10 +113,10 @@ export default function RoofRenderer() {
           panels.push(
             <mesh
               key={`sheathing-${r}-${panelIdx}`}
-              position={[xStartOffset + px + ph / 2, RAFTER_HEIGHT + sheetT / 2, (zStart + zEnd) / 2]}
+              position={[xStartOffset + px + ph / 2, RAFTER_HEIGHT + 0.0015 + sheetT / 2, (zStart + zEnd) / 2]}
             >
               <boxGeometry args={[ph, sheetT, pw]} />
-              <meshStandardMaterial color="#bfa37a" roughness={0.8} />
+              <meshStandardMaterial color="#bfa37a" roughness={0.8} polygonOffset polygonOffsetFactor={0.5} polygonOffsetUnits={0.5} />
             </mesh>
           );
         }
@@ -138,7 +138,7 @@ export default function RoofRenderer() {
     const shingles: React.ReactNode[] = [];
 
     const color = topCover.material === 'shingles' ? '#3e3e3e' : (topCover.material === 'tiles' ? '#b24a2c' : '#7f8c8d');
-    const baseHeight = roofLayerHeight;
+    const baseHeight = mode === 'sheathing' ? roofLayerHeight + 0.003 : roofLayerHeight + 0.0015;
 
     const rows = computeShingleRows(
       slopeL,
@@ -197,13 +197,13 @@ export default function RoofRenderer() {
       pieces.push(
         <group key={`ridge-cap-${i}`} position={[0, ridgeApexY + liftY, rz]}>
           <group rotation={[0, 0, -angleRad]}>
-            <mesh position={[capLegWidth / 2, capT / 2, 0]} castShadow receiveShadow>
+            <mesh position={[capLegWidth / 2 + 0.001, capT / 2, 0]} castShadow receiveShadow>
               <boxGeometry args={[capLegWidth, capT, pzLen - zGap]} />
               <meshStandardMaterial color={color} roughness={0.6} metalness={topCover.material === 'plates' ? 0.8 : 0.1} />
             </mesh>
           </group>
           <group rotation={[0, Math.PI, -angleRad]}>
-            <mesh position={[capLegWidth / 2, capT / 2, 0]} castShadow receiveShadow>
+            <mesh position={[capLegWidth / 2 + 0.001, capT / 2, 0]} castShadow receiveShadow>
               <boxGeometry args={[capLegWidth, capT, pzLen - zGap]} />
               <meshStandardMaterial color={color} roughness={0.6} metalness={topCover.material === 'plates' ? 0.8 : 0.1} />
             </mesh>
@@ -231,17 +231,19 @@ export default function RoofRenderer() {
     return shape;
   };
 
-  // Helper: Renders sloped trims (Gable Wind Board) with vertical plumb-cut ends aligned flush with roof sheathing & fascia
-  const renderGableTrim = (slopeL: number, zPos: number) => {
+  // Helper: Renders sloped trims (Gable Wind Board) seated cleanly beneath roof sheathing with plumb-cut ends
+  const renderGableTrim = (slopeL: number, zPos: number, isFlat = false) => {
     if (roofCovers.gableMaterial === 'none') return null;
     const boardH = roofCovers.gableHeight || 0.18;
     const boardT = roofCovers.gableThickness || 0.02;
     const color = '#5c3a21';
 
-    const trimShape = createSlopeShape(slopeL, boardH);
-    const yOffset = roofLayerHeight - boardH;
+    // Tiny ridge-side inset on saddle roofs prevents left/right gable boards from Z-fighting at X=0
+    const ridgeInset = isFlat ? 0 : 0.0015;
+    const trimShape = createSlopeShape(Math.max(0.05, slopeL - ridgeInset), boardH);
+    const yOffset = RAFTER_HEIGHT - boardH;
     // Compensate horizontal plumb shift when offsetting along local Y so both ends stay strictly plumb with fascia/ridge
-    const xOffset = -yOffset * Math.tan(angleRad);
+    const xOffset = -yOffset * Math.tan(angleRad) + ridgeInset;
 
     return (
       <mesh position={[xOffset, yOffset, zPos - boardT / 2]} rotation={[0, 0, 0]}>
@@ -286,8 +288,8 @@ export default function RoofRenderer() {
             {/* 4. Gable Wind Boards */}
             {roofCovers.gableMaterial !== 'none' && (
               <>
-                {renderGableTrim(slopeLength, roofDepth / 2 - gableThickness / 2)}
-                {renderGableTrim(slopeLength, -roofDepth / 2 + gableThickness / 2)}
+                {renderGableTrim(slopeLength, roofDepth / 2 - gableThickness / 2 + 0.0015, isFlat)}
+                {renderGableTrim(slopeLength, -roofDepth / 2 + gableThickness / 2 - 0.0015, isFlat)}
               </>
             )}
           </>
@@ -342,19 +344,19 @@ export default function RoofRenderer() {
           <>
             {/* Low End (Right) Fascia */}
             <mesh
-              position={[halfFlatRoofWidth + roofCovers.fasciaThickness / 2, yTopRight - roofCovers.fasciaHeight / 2, 0]}
+              position={[halfFlatRoofWidth + roofCovers.fasciaThickness / 2 + 0.002, yTopRight - roofCovers.fasciaHeight / 2 - 0.001, 0]}
               rotation={[0, 0, 0]}
             >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
+              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
               <meshStandardMaterial color="#5c3a21" roughness={0.7} />
             </mesh>
 
             {/* High End (Left) Fascia */}
             <mesh
-              position={[-halfFlatRoofWidth - roofCovers.fasciaThickness / 2, yTopLeft - roofCovers.fasciaHeight / 2, 0]}
+              position={[-halfFlatRoofWidth - roofCovers.fasciaThickness / 2 - 0.002, yTopLeft - roofCovers.fasciaHeight / 2 - 0.001, 0]}
               rotation={[0, 0, 0]}
             >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
+              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
               <meshStandardMaterial color="#5c3a21" roughness={0.7} />
             </mesh>
           </>
@@ -377,7 +379,7 @@ export default function RoofRenderer() {
     const ridgeApexY =
       topElevation +
       halfGableWidth * Math.tan(angleRad) +
-      (roofLayerHeight + SHINGLE_THICKNESS * 1.4) / Math.cos(angleRad);
+      (roofLayerHeight + SHINGLE_THICKNESS * 1.4 + 0.006) / Math.cos(angleRad);
 
     return (
       <group
@@ -400,19 +402,19 @@ export default function RoofRenderer() {
           <>
             {/* Right Eave Fascia */}
             <mesh
-              position={[halfRoofWidth + roofCovers.fasciaThickness / 2, yTopEave - roofCovers.fasciaHeight / 2, 0]}
+              position={[halfRoofWidth + roofCovers.fasciaThickness / 2 + 0.002, yTopEave - roofCovers.fasciaHeight / 2 - 0.001, 0]}
               rotation={[0, 0, 0]}
             >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
+              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
               <meshStandardMaterial color="#5c3a21" roughness={0.7} />
             </mesh>
 
             {/* Left Eave Fascia */}
             <mesh
-              position={[-halfRoofWidth - roofCovers.fasciaThickness / 2, yTopEave - roofCovers.fasciaHeight / 2, 0]}
+              position={[-halfRoofWidth - roofCovers.fasciaThickness / 2 - 0.002, yTopEave - roofCovers.fasciaHeight / 2 - 0.001, 0]}
               rotation={[0, 0, 0]}
             >
-              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth]} />
+              <boxGeometry args={[roofCovers.fasciaThickness, roofCovers.fasciaHeight, roofDepth + 0.006]} />
               <meshStandardMaterial color="#5c3a21" roughness={0.7} />
             </mesh>
           </>
@@ -482,10 +484,11 @@ export default function RoofRenderer() {
                     shape.lineTo(poly[i][0], poly[i][1]);
                   }
                   shape.closePath();
+                  const zNudge = layer.suffix === 'outer' ? 0.0015 : -0.0015;
                   panels.push(
                     <mesh
                       key={`${endKey}-gable-${layer.suffix}-${r}-${panelIdx}`}
-                      position={[0, 0, layer.zOffset]}
+                      position={[0, 0.001, layer.zOffset + zNudge]}
                       castShadow
                       receiveShadow
                     >

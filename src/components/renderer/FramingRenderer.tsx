@@ -156,7 +156,7 @@ export default function FramingRenderer() {
               onPointerOut={handlePointerOut}
             >
               <extrudeGeometry args={[polyShape, { depth: depthZ, bevelEnabled: false }]} />
-              <meshStandardMaterial color={memberColor} roughness={0.9} />
+              <meshStandardMaterial color={memberColor} roughness={0.9} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
             </mesh>
           );
         }
@@ -196,7 +196,7 @@ export default function FramingRenderer() {
               onPointerOut={handlePointerOut}
             >
               <extrudeGeometry args={[rafterShape, { depth: rafterThickness, bevelEnabled: false }]} />
-              <meshStandardMaterial color={memberColor} roughness={0.9} />
+              <meshStandardMaterial color={memberColor} roughness={0.9} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
             </mesh>
           );
         }
@@ -213,7 +213,7 @@ export default function FramingRenderer() {
             onPointerOut={handlePointerOut}
           >
             <boxGeometry args={member.size} />
-            <meshStandardMaterial color={memberColor} roughness={0.9} />
+            <meshStandardMaterial color={memberColor} roughness={0.9} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
           </mesh>
         );
       })}

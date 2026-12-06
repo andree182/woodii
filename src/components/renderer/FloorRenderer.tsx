@@ -49,7 +49,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
 
   return (
     <group>
-      {uiState.seeThroughMode !== 'studsOnly' && !(floor.level === 0 && foundation.type === 'screws') && (
+      {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && !(floor.level === 0 && foundation.type === 'screws') && (
         <mesh
           position={[0, floorY - joistHeight, 0]}
           rotation={[-Math.PI / 2, 0, 0]}

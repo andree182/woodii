@@ -78,7 +78,7 @@ export default function BuildingRenderer() {
 
         return (
           <group key="floor-roof-group">
-            {uiState.seeThroughMode !== 'studsOnly' && (
+            {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && (
               <mesh
                 position={[0, topElevation - joistHeight, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}

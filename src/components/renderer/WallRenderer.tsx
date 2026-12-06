@@ -290,10 +290,12 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
               if (xEnd - xStart > 0.02) {
                 const shape = createPanelShape(xStart, xEnd, py, ph, isOuterCladding);
                 if (shape) {
+                  // Offset sheathing panels slightly away from coplanar timber framing to prevent Z-fighting
+                  const zNudge = layer.suffix === 'outer' ? 0.0015 : -0.0015;
                   panels.push(
                     <mesh
                       key={`${wallId}-${layer.suffix}-${r}-${panelIdx}`}
-                      position={[0, 0, layer.zOffset]}
+                      position={[0, 0, layer.zOffset + zNudge]}
                       castShadow
                       receiveShadow
                       onClick={(e) => {
