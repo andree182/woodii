@@ -305,6 +305,56 @@ export default function SelectionTab() {
                     </div>
                   </div>
 
+                  {/* Openings / Doors List */}
+                  {wall.subObjects.length > 0 && (
+                    <div style={{ borderTop: '1px solid #333', paddingTop: '10px', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <h4 style={{ margin: 0, fontSize: '11px', color: '#ff8c00', textTransform: 'uppercase' }}>
+                        Doors & Openings ({wall.subObjects.length})
+                      </h4>
+                      {wall.subObjects.map((obj, idx) => (
+                        <div
+                          key={obj.id}
+                          onClick={() => selectObject(obj.id, 'subObject')}
+                          style={{
+                            padding: '6px 8px',
+                            backgroundColor: '#161616',
+                            border: '1px solid #333',
+                            borderRadius: '4px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ fontSize: '11px', color: '#ddd' }}>
+                            <strong style={{ textTransform: 'capitalize' }}>{obj.type} {idx + 1}</strong>
+                            <span style={{ color: '#888', marginLeft: '6px', fontSize: '10px' }}>
+                              pos {obj.position.toFixed(2)}m ({obj.width.toFixed(2)}×{obj.height.toFixed(2)}m)
+                            </span>
+                          </div>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSubObject(wall.id, obj.id);
+                            }}
+                            style={{
+                              padding: '2px 6px',
+                              backgroundColor: '#c62828',
+                              color: '#fff',
+                              fontSize: '9px',
+                              border: 'none',
+                              borderRadius: '3px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Add Door */}
                   <div style={{ borderTop: '1px solid #333', paddingTop: '10px', marginTop: '6px', display: 'flex', gap: '8px' }}>
                     <button

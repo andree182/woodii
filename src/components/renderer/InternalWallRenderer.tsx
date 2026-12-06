@@ -363,7 +363,7 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
           document.body.style.cursor = 'auto';
         }}
       >
-        <boxGeometry args={[length, wallBaseHeight, wall.timberSize.width + 2 * wall.liningThickness + 0.08]} />
+        <boxGeometry args={[length, wallBaseHeight, getInternalWallThickness(wall) + 0.01]} />
         <meshBasicMaterial transparent opacity={0.0} depthWrite={false} />
       </mesh>
 
@@ -558,8 +558,14 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                     new Vector3(wallCenterX, 0, wallCenterZ)
                   );
                   const intersection = new Vector3();
-                  if (e.ray.intersectPlane(wallPlane, intersection)) {
+                  if (Math.abs(e.ray.direction.dot(normal)) > 0.05 && e.ray.intersectPlane(wallPlane, intersection)) {
                     updateDragPosition([intersection.x, intersection.y, intersection.z]);
+                  } else {
+                    // Fallback for top-down / grazing views where camera ray is parallel to the vertical wall plane
+                    const horizontalPlane = new Plane(new Vector3(0, 1, 0), -(floorY + localY));
+                    if (e.ray.intersectPlane(horizontalPlane, intersection)) {
+                      updateDragPosition([intersection.x, floorY + localY, intersection.z]);
+                    }
                   }
                 }
               }}
@@ -572,9 +578,30 @@ export default function InternalWallRenderer({ wall, level }: { wall: InternalWa
                 document.body.style.cursor = 'default';
               }}
             >
-              <boxGeometry args={[obj.width, obj.height, wallThickness + 0.04]} />
+              <boxGeometry args={[obj.width, obj.height, wallThickness + 0.08]} />
               <meshBasicMaterial transparent={true} opacity={0} depthWrite={false} />
             </mesh>
+
+            {isOpening && (
+              <group>
+                <mesh position={[0, obj.height / 2 - 0.02, 0]}>
+                  <boxGeometry args={[obj.width, 0.04, wallThickness + 0.02]} />
+                  <meshStandardMaterial color={uiState.selectedId === objId ? '#ff8c00' : '#444444'} roughness={0.7} />
+                </mesh>
+                <mesh position={[0, -obj.height / 2 + 0.02, 0]}>
+                  <boxGeometry args={[obj.width, 0.04, wallThickness + 0.02]} />
+                  <meshStandardMaterial color={uiState.selectedId === objId ? '#ff8c00' : '#444444'} roughness={0.7} />
+                </mesh>
+                <mesh position={[-obj.width / 2 + 0.02, 0, 0]}>
+                  <boxGeometry args={[0.04, Math.max(0.02, obj.height - 0.08), wallThickness + 0.02]} />
+                  <meshStandardMaterial color={uiState.selectedId === objId ? '#ff8c00' : '#444444'} roughness={0.7} />
+                </mesh>
+                <mesh position={[obj.width / 2 - 0.02, 0, 0]}>
+                  <boxGeometry args={[0.04, Math.max(0.02, obj.height - 0.08), wallThickness + 0.02]} />
+                  <meshStandardMaterial color={uiState.selectedId === objId ? '#ff8c00' : '#444444'} roughness={0.7} />
+                </mesh>
+              </group>
+            )}
 
             {isWindow && (
               <mesh>
