@@ -9,6 +9,7 @@ import {
 } from './bom/bomUtils';
 import { exportBlueprintToPrintWindow } from './bom/blueprintExport';
 import WallDrawing from './bom/WallDrawing';
+import RoofDrawing from './bom/RoofDrawing';
 import {
   GlobalBOMTable,
   WallFramingCutList,
@@ -535,6 +536,11 @@ export default function BOMTab() {
                         </div>
                         {isExpanded && (
                           <div style={{ padding: '10px', backgroundColor: '#151515' }}>
+                            <RoofDrawing
+                              state={state}
+                              roofMembers={roofMembers}
+                              getCutIdentifier={getCutIdentifier}
+                            />
                             <RoofCutList roofMembers={roofMembers} getCutIdentifier={getCutIdentifier} />
                           </div>
                         )}

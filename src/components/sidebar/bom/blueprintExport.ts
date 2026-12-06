@@ -17,6 +17,11 @@ import {
   generateWallSVGString,
   getWallMemberDetails,
 } from './bomUtils';
+import {
+  computeRoofCutSummary,
+  generateRoofCrossSectionSVG,
+  generateRoofPlanSVG,
+} from './roofDrawingUtils';
 
 export interface BlueprintExportLists {
   foundationList: ConsolidatedBOMItem[];
@@ -443,9 +448,52 @@ export function exportBlueprintToPrintWindow(
       roofGroups[key].count++;
     });
 
+    const roofCutSummary = computeRoofCutSummary(state, roofMembers);
+    const roofSectionSvg = generateRoofCrossSectionSVG(state, roofMembers, getCutIdentifier, true, 'print-roof-section');
+    const roofPlanSvg = generateRoofPlanSVG(state, roofMembers, true, 'print-roof-plan');
+    const rf = roofCutSummary.rafter;
+    const diagRowsHtml = roofCutSummary.diagonals
+      .map(
+        (d) => `
+          <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
+            <td style="padding: 6px 8px; font-weight: 600; border: 1px solid #ddd;">${d.label} (${d.count}×)</td>
+            <td style="padding: 6px 8px; border: 1px solid #ddd;">Stock ${d.stockLength.toFixed(3)}m • Top ${d.topEdgeLength.toFixed(3)}m • Bottom ${d.bottomEdgeLength.toFixed(3)}m</td>
+            <td style="padding: 6px 8px; border: 1px solid #ddd;">Stud ${d.studCutMitreDeg.toFixed(1)}° • Floor ${d.floorCutMitreDeg.toFixed(1)}° • Rafter ${d.rafterCutMitreDeg.toFixed(1)}°</td>
+          </tr>
+        `
+      )
+      .join('');
+
     roofHtml = `
       <div style="border-top: 2px solid #333; padding-top: 16px; margin-top: 24px; page-break-inside: avoid;">
-        <h3 style="color: #222; text-transform: uppercase; margin-bottom: 8px; font-size: 16px;">Roof Framing Details</h3>
+        <h3 style="color: #222; text-transform: uppercase; margin-bottom: 10px; font-size: 16px;">Roof Framing & Cut Details</h3>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+          <div style="border: 1px solid #ccc; border-radius: 6px; padding: 10px; background: #fafafa;">
+            <div style="font-size: 11px; font-weight: 700; color: #d46b00; margin-bottom: 6px; text-transform: uppercase;">Cross-Section & Rafter Cut Detail</div>
+            ${roofSectionSvg}
+          </div>
+          <div style="border: 1px solid #ccc; border-radius: 6px; padding: 10px; background: #fafafa;">
+            <div style="font-size: 11px; font-weight: 700; color: #d46b00; margin-bottom: 6px; text-transform: uppercase;">Top-Down Rafter & Blocking Layout</div>
+            ${roofPlanSvg}
+          </div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; border: 1px solid #ddd; margin-bottom: 14px;">
+          <thead>
+            <tr style="background-color: #f2f2f2; font-size: 11px;">
+              <th style="padding: 6px 8px; text-align: left; border: 1px solid #ddd;">Cut Component</th>
+              <th style="padding: 6px 8px; text-align: left; border: 1px solid #ddd;">Measurable Side / Stock Lengths</th>
+              <th style="padding: 6px 8px; text-align: left; border: 1px solid #ddd;">Saw Cut Angles (from 90°)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="border-bottom: 1px solid #eee; font-size: 11px;">
+              <td style="padding: 6px 8px; font-weight: 600; border: 1px solid #ddd;">Rafter (2x6 • ${Math.round(rf.rafterThickness * 1000)}×${Math.round(rf.rafterHeight * 1000)}mm)</td>
+              <td style="padding: 6px 8px; border: 1px solid #ddd;">Top/Bottom edge ${rf.edgeLength.toFixed(3)}m • Stock ${rf.stockLength.toFixed(3)}m • Setback ${(rf.plumbSetback * 100).toFixed(1)}cm • Cut face ${(rf.plumbFaceLength * 100).toFixed(1)}cm • Eave mark ${rf.eaveToWallEdge.toFixed(3)}m</td>
+              <td style="padding: 6px 8px; border: 1px solid #ddd;">Plumb cut ${rf.plumbMitreDeg.toFixed(1)}° miter (${rf.plumbCornerDeg.toFixed(1)}° bevel)</td>
+            </tr>
+            ${diagRowsHtml}
+          </tbody>
+        </table>
         <table style="width: 100%; border-collapse: collapse; border: 1px solid #ddd;">
           <thead>
             <tr style="background-color: #f2f2f2; font-size: 11px;">
