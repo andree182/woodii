@@ -1,4 +1,5 @@
 import { generateRoof } from '../roofGenerator';
+import { getTotalBuildingWallHeight } from '../../wallGeometry';
 import { ProjectState } from '../../../types';
 import { describe, it, expect } from './testUtils';
 
@@ -98,7 +99,7 @@ describe('Roof Geometry Verification Tests', () => {
       const width = 4.0;
       
       // Top of wall
-      const topElevation = 2.5;
+      const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
       
       const rafter = rafters[0];
       expect(rafter).toBeDefined();
@@ -198,7 +199,7 @@ describe('Roof Geometry Verification Tests', () => {
       expect(leftRafters.length).toBeGreaterThan(0);
       expect(rightRafters.length).toBeGreaterThan(0);
 
-      const topElevation = 2.5;
+      const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
       const angleRad = (20 * Math.PI) / 180;
       const wallThickness = 0.15;
       const width = 4.0;

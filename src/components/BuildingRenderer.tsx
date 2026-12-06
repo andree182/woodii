@@ -19,7 +19,7 @@ export default function BuildingRenderer() {
 
   const { width, depth } = dimensions;
   const totalFloors = floors.length;
-  const topElevation = getTotalBuildingWallHeight(floors, dimensions);
+  const topElevation = getTotalBuildingWallHeight(floors, dimensions, structuralConfig);
   const joistHeight = getFloorJoistHeightAtLevel(totalFloors, floors, roof, structuralConfig);
 
   // In topDown view, we only want to show the active floor (defaulting to floor 0 if none is selected)

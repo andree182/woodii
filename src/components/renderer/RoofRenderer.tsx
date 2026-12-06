@@ -25,10 +25,11 @@ export default function RoofRenderer() {
   const wallCovers = useProjectStore((state) => state.wallCovers);
   const topCover = useProjectStore((state) => state.topCover);
   const roofCovers = useProjectStore((state) => state.roofCovers) || DEFAULT_ROOF_COVERS;
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
 
   const { width, depth } = dimensions;
-  const topElevation = getTotalBuildingWallHeight(floors, dimensions);
+  const topElevation = getTotalBuildingWallHeight(floors, dimensions, structuralConfig);
 
   if (uiState.seeThroughMode === 'studsOnly') return null;
 

@@ -192,11 +192,13 @@ export function getFloorHeight(
 }
 
 export function getFloorBaseElevation(
-  floors: Pick<Floor, 'level' | 'height'>[],
+  floors: Pick<Floor, 'level' | 'height' | 'joistHeight'>[],
   targetLevel: number,
-  dimensions: Pick<Dimensions, 'heightPerFloor'>
+  dimensions: Pick<Dimensions, 'heightPerFloor'>,
+  structuralConfig?: Pick<StructuralConfig, 'floorJoistHeight'>
 ): number {
-  let y = 0;
+  // Ground floor joists sit ON TOP of Y = 0 ([0, groundJoistH]), so floor 0 surface starts at groundJoistH
+  let y = getFloorJoistHeightAtLevel(0, floors, undefined, structuralConfig);
   for (let lvl = 0; lvl < targetLevel; lvl++) {
     const f = floors.find((item) => item.level === lvl);
     y += getFloorHeight(f, dimensions);
@@ -205,10 +207,11 @@ export function getFloorBaseElevation(
 }
 
 export function getTotalBuildingWallHeight(
-  floors: Pick<Floor, 'level' | 'height'>[],
-  dimensions: Pick<Dimensions, 'heightPerFloor'>
+  floors: Pick<Floor, 'level' | 'height' | 'joistHeight'>[],
+  dimensions: Pick<Dimensions, 'heightPerFloor'>,
+  structuralConfig?: Pick<StructuralConfig, 'floorJoistHeight'>
 ): number {
-  return getFloorBaseElevation(floors, floors.length, dimensions);
+  return getFloorBaseElevation(floors, floors.length, dimensions, structuralConfig);
 }
 
 export function getWallLength(wall: Pick<Wall | InternalWall, 'start' | 'end'>): number {

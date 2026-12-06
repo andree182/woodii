@@ -15,7 +15,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
   const foundation = useProjectStore((state) => state.foundation);
 
   const { width, depth } = dimensions;
-  const floorY = getFloorBaseElevation(floors, floor.level, dimensions);
+  const floorY = getFloorBaseElevation(floors, floor.level, dimensions, structuralConfig);
   const joistHeight = getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig);
   const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, floor.id, '#555555');
 
@@ -68,7 +68,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
       {floor.level > 0 && floor.floorOpening && (() => {
         const opening = floor.floorOpening;
         const prevFloor = floors.find((f) => f.level === floor.level - 1);
-        const prevFloorY = getFloorBaseElevation(floors, floor.level - 1, dimensions);
+        const prevFloorY = getFloorBaseElevation(floors, floor.level - 1, dimensions, structuralConfig);
         const prevFloorH = getFloorHeight(prevFloor, dimensions);
         const numSteps = 12;
         const stepHeight = prevFloorH / numSteps;

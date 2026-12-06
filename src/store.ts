@@ -1021,7 +1021,7 @@ export const useProjectStore = create<ProjectStore>()(
 
           const [x, y, z] = point;
           const pos = ((x - startX) * dx + (z - startZ) * dz) / length;
-          const floorBaseY = getFloorBaseElevation(state.floors, foundFloor.level, state.dimensions);
+          const floorBaseY = getFloorBaseElevation(state.floors, foundFloor.level, state.dimensions, state.structuralConfig);
           const floorH = getFloorHeight(foundFloor, state.dimensions);
           const joistHeight = getJoistHeightAboveFloor(foundFloor.level, state.floors, state.roof, state.structuralConfig);
           const localY = y - floorBaseY;

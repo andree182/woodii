@@ -286,7 +286,7 @@ export function generateRoof(state: ProjectState): FramingMember[] {
   const { width, depth } = state.dimensions;
   const lumberThickness = RAFTER_THICKNESS;
 
-  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions);
+  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
   const { overhang: eaveOverhang, inclination, type } = state.roof;
   const gableOverhang = getGableOverhang(state.roof);
   const hasRoofFloor = isRoofFloorEnabled(state.roof);

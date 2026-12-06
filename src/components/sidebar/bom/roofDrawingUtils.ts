@@ -62,7 +62,7 @@ export function computeRoofCutSummary(
   const cosA = Math.cos(angleRad) || 1;
   const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
   const halfGableW = width / 2 + wallThickness * 0.5;
-  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions);
+  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
 
   const sampleRafter = roofMembers.find((m) => m.type === 'rafter');
   const edgeLength = sampleRafter ? sampleRafter.size[0] : (halfGableW + eaveOverhang) / cosA;
@@ -285,7 +285,7 @@ export function generateRoofCrossSectionSVG(
   const angleRad = (inclination * Math.PI) / 180;
   const wallThickness = state.floors[0]?.walls[0]?.thickness || 0.15;
   const halfGableW = width / 2 + wallThickness * 0.5;
-  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions);
+  const topElevation = getTotalBuildingWallHeight(state.floors, state.dimensions, state.structuralConfig);
 
   const polys = bayMembers.map((m) => ({
     member: m,

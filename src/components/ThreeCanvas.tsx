@@ -111,9 +111,10 @@ export default function ThreeCanvas() {
   const currentFloor = useProjectStore((state) => state.uiState.currentFloorView);
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
+  const structuralConfig = useProjectStore((state) => state.structuralConfig);
 
   const { width, depth } = dimensions;
-  const activeFloorY = getFloorBaseElevation(floors, Math.max(0, currentFloor), dimensions);
+  const activeFloorY = getFloorBaseElevation(floors, Math.max(0, currentFloor), dimensions, structuralConfig);
 
   // Release pointer lock when switching away from walking mode
   useEffect(() => {

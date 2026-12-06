@@ -15,6 +15,7 @@ import {
 import { generateWalls } from '../wallGenerator';
 import { generateFloorJoists } from '../floorGenerator';
 import { generateRoof } from '../roofGenerator';
+import { generateScrews } from '../screwGenerator';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
 
@@ -259,8 +260,9 @@ describe('Wall Geometry & Framing Invariants', () => {
 
       const roofFloorBottomY = Math.min(...roofFloorJoists.map((j) => j.position[1] - j.size[1] / 2));
       const roofFloorTopY = Math.max(...roofFloorJoists.map((j) => j.position[1] + j.size[1] / 2));
-      expect(roofFloorBottomY).toBeCloseTo(2.4 - JOIST_HEIGHT, 4);
-      expect(roofFloorTopY).toBeCloseTo(2.4, 4);
+      // Ground floor joists sit on [0, JOIST_HEIGHT], so floor-0 finishes at JOIST_HEIGHT + 2.4
+      expect(roofFloorBottomY).toBeCloseTo(2.4, 4);
+      expect(roofFloorTopY).toBeCloseTo(2.4 + JOIST_HEIGHT, 4);
 
       // Every room wall top plate must finish at or below roofFloorBottomY (2.26m)
       const roomTopPlates = walls.filter((m) => m.id.startsWith('wall-top-plate-'));
@@ -310,10 +312,10 @@ describe('Wall Geometry & Framing Invariants', () => {
       const doublePlates = wallMembers.filter((m) => m.id.includes('wall-top-plate-2'));
       expect(doublePlates.length).toBe(0);
 
-      // Right eave wall studs must reach all the way up to 2.40 - 0.04 (single top plate) = 2.36m
+      // Right eave wall studs start at groundJoistH (0.14) and reach up to 0.14 + 2.40 - 0.04 = 2.50m
       const rightStartStud = wallMembers.find((m) => m.id === 'wall-stud-start-floor-0-wall-right')!;
       const studTopY = rightStartStud.position[1] + rightStartStud.size[1] / 2;
-      expect(studTopY).toBeCloseTo(2.4 - 0.04, 4);
+      expect(studTopY).toBeCloseTo(JOIST_HEIGHT + 2.4 - 0.04, 4);
     }
   });
 
@@ -363,8 +365,8 @@ describe('Wall Geometry & Framing Invariants', () => {
     const xTop = members.find((m) => m.wallId === 'internal-floor-0-x' && m.id.includes('wall-top-plate-1'))!;
     expect(xTop.position[0] - xTop.size[0] / 2).toBeCloseTo(-halfFrameX, 4);
     expect(xTop.position[0] + xTop.size[0] / 2).toBeCloseTo(halfFrameX, 4);
-    // Top of internal wall matches outer wall double top plating exactly (2.4 - 0.14 = 2.26m)
-    expect(xTop.position[1] + xTop.size[1] / 2).toBeCloseTo(2.4 - JOIST_HEIGHT, 4);
+    // Top of internal wall matches outer wall double top plating exactly (JOIST_HEIGHT + 2.4 - JOIST_HEIGHT = 2.4m)
+    expect(xTop.position[1] + xTop.size[1] / 2).toBeCloseTo(2.4, 4);
 
     // 3. Z-aligned partition butts symmetrically flush at ±halfFrameZ with 0 protrusion
     const zTop = members.find((m) => m.wallId === 'internal-floor-0-z' && m.id.includes('wall-top-plate-1'))!;
@@ -427,37 +429,47 @@ describe('Wall Geometry & Framing Invariants', () => {
       },
     ];
 
-    expect(getFloorBaseElevation(base.floors, 0, base.dimensions)).toBeCloseTo(0, 4);
-    expect(getFloorBaseElevation(base.floors, 1, base.dimensions)).toBeCloseTo(2.6, 4);
-    expect(getTotalBuildingWallHeight(base.floors, base.dimensions)).toBeCloseTo(4.5, 4);
+    expect(getFloorBaseElevation(base.floors, 0, base.dimensions, base.structuralConfig)).toBeCloseTo(0.22, 4);
+    expect(getFloorBaseElevation(base.floors, 1, base.dimensions, base.structuralConfig)).toBeCloseTo(2.82, 4);
+    expect(getTotalBuildingWallHeight(base.floors, base.dimensions, base.structuralConfig)).toBeCloseTo(4.72, 4);
 
     const floorMembers = generateFloorJoists(base);
     const wallMembers = generateWalls(base);
     const roofMembers = generateRoof(base);
 
-    // Every floor joist must use the custom 0.22m joist height
+    // Ground floor joists sit ON TOP of Y = 0 ([0, 0.22]), never underground!
     const rim0 = floorMembers.find((m) => m.id === 'floor-rim-front-0')!;
     const rim1 = floorMembers.find((m) => m.id === 'floor-rim-front-1')!;
     const rim2 = floorMembers.find((m) => m.id === 'floor-rim-front-2')!;
     expect(rim0.size[1]).toBeCloseTo(0.22, 4);
-    expect(rim1.position[1] + rim1.size[1] / 2).toBeCloseTo(2.6, 4);
-    expect(rim1.position[1] - rim1.size[1] / 2).toBeCloseTo(2.6 - 0.22, 4);
-    expect(rim2.position[1] + rim2.size[1] / 2).toBeCloseTo(4.5, 4);
-    expect(rim2.position[1] - rim2.size[1] / 2).toBeCloseTo(4.5 - 0.22, 4);
+    expect(rim0.position[1] - rim0.size[1] / 2).toBeCloseTo(0, 4);
+    expect(rim0.position[1] + rim0.size[1] / 2).toBeCloseTo(0.22, 4);
+    expect(rim1.position[1] + rim1.size[1] / 2).toBeCloseTo(2.82, 4);
+    expect(rim1.position[1] - rim1.size[1] / 2).toBeCloseTo(2.6, 4);
+    expect(rim2.position[1] + rim2.size[1] / 2).toBeCloseTo(4.72, 4);
+    expect(rim2.position[1] - rim2.size[1] / 2).toBeCloseTo(4.5, 4);
 
-    // Floor 0 walls must stop cleanly under Floor 1 joists (2.6 - 0.22 = 2.38m)
+    // Ground screws sit directly under Y = 0 ([-0.80, 0]) supporting the bottom of ground joists
+    const screwsState = { ...base, foundation: { type: 'screws' as const } };
+    const screws = generateScrews(screwsState);
+    expect(screws.length).toBeGreaterThan(0);
+    expect(screws[0].position[1] + screws[0].size[1] / 2).toBeCloseTo(0, 4);
+
+    // Floor 0 walls start on top of ground joists (0.22m) and stop cleanly under Floor 1 joists (2.60m)
+    const f0BottomPlate = wallMembers.find((m) => m.floorId === 'floor-0' && m.id.includes('wall-bottom-plate'))!;
     const f0TopPlate = wallMembers.find((m) => m.floorId === 'floor-0' && m.id.includes('wall-top-plate-1'))!;
-    expect(f0TopPlate.position[1] + f0TopPlate.size[1] / 2).toBeCloseTo(2.38, 4);
+    expect(f0BottomPlate.position[1] - f0BottomPlate.size[1] / 2).toBeCloseTo(0.22, 4);
+    expect(f0TopPlate.position[1] + f0TopPlate.size[1] / 2).toBeCloseTo(2.6, 4);
 
-    // Floor 1 walls start at 2.6m and stop cleanly under roof floor joists (4.5 - 0.22 = 4.28m)
+    // Floor 1 walls start at 2.82m and stop cleanly under roof floor joists (4.50m)
     const f1BottomPlate = wallMembers.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-bottom-plate'))!;
     const f1TopPlate = wallMembers.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-top-plate-1'))!;
-    expect(f1BottomPlate.position[1] - f1BottomPlate.size[1] / 2).toBeCloseTo(2.6, 4);
-    expect(f1TopPlate.position[1] + f1TopPlate.size[1] / 2).toBeCloseTo(4.28, 4);
+    expect(f1BottomPlate.position[1] - f1BottomPlate.size[1] / 2).toBeCloseTo(2.82, 4);
+    expect(f1TopPlate.position[1] + f1TopPlate.size[1] / 2).toBeCloseTo(4.5, 4);
 
-    // Ridge beam sits at the cumulative total height (4.5m + gable rise)
+    // Ridge beam sits at the cumulative total height (4.72m + gable rise)
     const ridge = roofMembers.find((m) => m.id === 'roof-ridge-beam')!;
-    const expectedRidgeBase = 4.5 + (4.0 / 2 + 0.15 / 2) * Math.tan((25 * Math.PI) / 180);
+    const expectedRidgeBase = 4.72 + (4.0 / 2 + 0.15 / 2) * Math.tan((25 * Math.PI) / 180);
     expect(ridge.position[1] - ridge.size[1] / 2).toBeCloseTo(expectedRidgeBase, 4);
 
     // Supports independent per-floor joist heights (ground=0.18, floor-1=0.24, attic=0.10)
@@ -478,15 +490,17 @@ describe('Wall Geometry & Framing Invariants', () => {
     ];
     const pfJoists = generateFloorJoists(perFloorJoists);
     const pfWalls = generateWalls(perFloorJoists);
-    expect(pfJoists.find((m) => m.id === 'floor-rim-front-0')!.size[1]).toBeCloseTo(0.18, 4);
+    const pfRim0 = pfJoists.find((m) => m.id === 'floor-rim-front-0')!;
+    expect(pfRim0.size[1]).toBeCloseTo(0.18, 4);
+    expect(pfRim0.position[1] - pfRim0.size[1] / 2).toBeCloseTo(0, 4);
     expect(pfJoists.find((m) => m.id === 'floor-rim-front-1')!.size[1]).toBeCloseTo(0.24, 4);
     expect(pfJoists.find((m) => m.id === 'floor-rim-front-2')!.size[1]).toBeCloseTo(0.10, 4);
-    // Floor 0 walls must stop underneath Floor 1's 0.24m joists (2.6 - 0.24 = 2.36m)
+    // Floor 0 walls must stop underneath Floor 1's 0.24m joists (0.18 + 2.6 - 0.24 = 2.54m)
     const pf0Top = pfWalls.find((m) => m.floorId === 'floor-0' && m.id.includes('wall-top-plate-1'))!;
-    expect(pf0Top.position[1] + pf0Top.size[1] / 2).toBeCloseTo(2.36, 4);
-    // Floor 1 walls must stop underneath Attic's 0.10m joists (4.6 - 0.10 = 4.50m)
+    expect(pf0Top.position[1] + pf0Top.size[1] / 2).toBeCloseTo(2.54, 4);
+    // Floor 1 walls must stop underneath Attic's 0.10m joists (0.18 + 4.6 - 0.10 = 4.68m)
     const pf1Top = pfWalls.find((m) => m.floorId === 'floor-1' && m.id.includes('wall-top-plate-1'))!;
-    expect(pf1Top.position[1] + pf1Top.size[1] / 2).toBeCloseTo(4.50, 4);
+    expect(pf1Top.position[1] + pf1Top.size[1] / 2).toBeCloseTo(4.68, 4);
 
     // Supports knee-wall loft floors down to 0.3m without negative stud heights
     const lowLoft = makeProjectState({
@@ -503,7 +517,7 @@ describe('Wall Geometry & Framing Invariants', () => {
         internalWalls: [],
       },
     ];
-    expect(getTotalBuildingWallHeight(lowLoft.floors, lowLoft.dimensions)).toBeCloseTo(2.9, 4);
+    expect(getTotalBuildingWallHeight(lowLoft.floors, lowLoft.dimensions, lowLoft.structuralConfig)).toBeCloseTo(3.04, 4);
     const lowLoftWalls = generateWalls(lowLoft).filter((m) => m.floorId === 'floor-1');
     expect(lowLoftWalls.length).toBeGreaterThan(4);
     for (const m of lowLoftWalls) {

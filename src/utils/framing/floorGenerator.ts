@@ -10,7 +10,7 @@ export function generateFloorJoists(state: ProjectState): FramingMember[] {
   const joistThickness = 0.04;
 
   for (let level = 0; level <= maxFloorLevel; level++) {
-    const floorY = getFloorBaseElevation(state.floors, level, state.dimensions);
+    const floorY = getFloorBaseElevation(state.floors, level, state.dimensions, state.structuralConfig);
     const joistHeight = getFloorJoistHeightAtLevel(level, state.floors, state.roof, state.structuralConfig);
 
     // Find the floor at this level (or the top-most floor if level = totalFloors)

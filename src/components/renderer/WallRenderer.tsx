@@ -47,7 +47,7 @@ export default function WallRenderer({ wall, level, floorId }: { wall: Wall; lev
   const totalFloors = floors.length;
   const currentFloor = floors.find((f) => f.id === floorId) ?? floors[level];
   const floorHeight = getFloorHeight(currentFloor, dimensions);
-  const floorY = getFloorBaseElevation(floors, level, dimensions);
+  const floorY = getFloorBaseElevation(floors, level, dimensions, structuralConfig);
   const joistHeight = getJoistHeightAboveFloor(level, floors, roof, structuralConfig);
 
   const startX = wall.start[0];

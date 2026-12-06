@@ -11,7 +11,7 @@ import { generateFloorJoists } from '../floorGenerator';
 import { calculateCoversBOM } from '../../coversCalculator';
 import { ProjectState } from '../../../types';
 import { createOuterWalls } from '../../../store';
-import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS } from '../../wallGeometry';
+import { DEFAULT_INSULATION_CONFIG, DEFAULT_ROOF_COVERS, getTotalBuildingWallHeight } from '../../wallGeometry';
 
 function makeState(overrides?: Partial<ProjectState>): ProjectState {
   const dimensions = overrides?.dimensions ?? { width: 4.0, depth: 3.0, heightPerFloor: 2.4 };
@@ -317,7 +317,7 @@ describe('Issues Verification Suite', () => {
 
     const halfGableW = sturdy.dimensions.width / 2 + 0.15 / 2;
     const angleRad = (35 * Math.PI) / 180;
-    const topElev = sturdy.dimensions.heightPerFloor;
+    const topElev = getTotalBuildingWallHeight(sturdy.floors, sturdy.dimensions, sturdy.structuralConfig);
     const atticHalfW = halfGableW * 0.5;
 
     for (const d of sturdyDiags) {
@@ -384,7 +384,7 @@ describe('Issues Verification Suite', () => {
 
     const halfGableW = monoState.dimensions.width / 2 + 0.15 / 2;
     const angleRad = (12 * Math.PI) / 180;
-    const topElev = monoState.dimensions.heightPerFloor;
+    const topElev = getTotalBuildingWallHeight(monoState.floors, monoState.dimensions, monoState.structuralConfig);
 
     // Flat roof slopes DOWN left-to-right (-angleRad); monopitch diagonals must slope UP left-to-right (+angle > 0)
     // and be miter-cut flush against both adjacent vertical studs!

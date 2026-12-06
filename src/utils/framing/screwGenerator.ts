@@ -19,9 +19,8 @@ export function generateScrews(state: ProjectState): FramingMember[] {
       const screwCountX = numSpacesX + 1;
       const screwCountZ = numSpacesZ + 1;
 
-      const screwLength = 0.80; // 800mm length
+      const screwLength = 0.80; // 800mm length driven underground [-0.80, 0]
       const screwDiameter = 0.08; // 80mm diameter
-      const joistHeight = 0.14;
 
       for (let i = 0; i < screwCountX; i++) {
         const sx = -outerW / 2 + (i * (outerW / numSpacesX));
@@ -30,7 +29,7 @@ export function generateScrews(state: ProjectState): FramingMember[] {
           members.push({
             id: `foundation-screw-${i}-${j}`,
             type: 'screw',
-            position: [sx, -joistHeight - screwLength / 2, sz],
+            position: [sx, -screwLength / 2, sz],
             rotation: [0, 0, 0],
             size: [screwDiameter, screwLength, screwDiameter],
             floorId: floor.id,

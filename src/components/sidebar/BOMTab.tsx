@@ -443,7 +443,7 @@ export default function BOMTab() {
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
                         const floorH = getFloorHeight(floor, dimensions);
-                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, state.structuralConfig);
 
                         return (
                           <WallAccordionCard
@@ -469,7 +469,7 @@ export default function BOMTab() {
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
                         const floorH = getFloorHeight(floor, dimensions);
-                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, state.structuralConfig);
 
                         return (
                           <WallAccordionCard

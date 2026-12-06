@@ -521,7 +521,7 @@ export function generateWalls(state: ProjectState): FramingMember[] {
     const isTopFloor = floor.level === totalFloors - 1;
     const floorHeight = getFloorHeight(floor, state.dimensions);
     const joistHeight = getJoistHeightAboveFloor(floor.level, state.floors, state.roof, state.structuralConfig);
-    const wallYOffset = getFloorBaseElevation(state.floors, floor.level, state.dimensions);
+    const wallYOffset = getFloorBaseElevation(state.floors, floor.level, state.dimensions, state.structuralConfig);
     const floorInternalWalls = floor.internalWalls || [];
     const outerWallThickness = floor.walls[0]?.thickness ?? outer + middle + inner;
 

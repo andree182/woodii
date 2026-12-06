@@ -394,7 +394,7 @@ export function exportBlueprintToPrintWindow(
       }
 
       const floorH = getFloorHeight(floor, dim);
-      const floorBaseY = getFloorBaseElevation(state.floors, floor.level, dim);
+      const floorBaseY = getFloorBaseElevation(state.floors, floor.level, dim, structuralConfig);
 
       const outerWallsHtml = floor.walls
         .map((wall) =>

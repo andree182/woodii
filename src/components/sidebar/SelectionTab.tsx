@@ -549,7 +549,7 @@ export default function SelectionTab() {
                 }
               };
 
-              const floorElev = getFloorBaseElevation(floors, floor.level, dimensions);
+              const floorElev = getFloorBaseElevation(floors, isRoofFloor ? floors.length : floor.level, dimensions, structuralConfig);
               const floorH = getFloorHeight(floor, dimensions);
               const floorJoistH = getFloorJoistHeightAtLevel(
                 isRoofFloor ? floors.length : floor.level,
