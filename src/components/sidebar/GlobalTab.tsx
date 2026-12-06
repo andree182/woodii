@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../../store';
 import { InsulationConfig, ProjectState, SideCoverConfig } from '../../types';
 import {
@@ -33,7 +34,32 @@ export default function GlobalTab() {
     setFloorHeight,
     setFloorJoistHeight,
     resetProject,
-  } = useProjectStore();
+  } = useProjectStore(
+    useShallow((state) => ({
+      dimensions: state.dimensions,
+      roof: state.roof,
+      foundation: state.foundation,
+      wallLayers: state.wallLayers,
+      wallPreset: state.wallPreset,
+      structuralConfig: state.structuralConfig,
+      floors: state.floors,
+      wallCovers: state.wallCovers,
+      insulation: state.insulation,
+      setDimensions: state.setDimensions,
+      setRoofConfig: state.setRoofConfig,
+      setFoundationConfig: state.setFoundationConfig,
+      setWallLayers: state.setWallLayers,
+      setWallPreset: state.setWallPreset,
+      setStructuralConfig: state.setStructuralConfig,
+      setWallCoversConfig: state.setWallCoversConfig,
+      setInsulationConfig: state.setInsulationConfig,
+      addFloor: state.addFloor,
+      removeLastFloor: state.removeLastFloor,
+      setFloorHeight: state.setFloorHeight,
+      setFloorJoistHeight: state.setFloorJoistHeight,
+      resetProject: state.resetProject,
+    }))
+  );
 
   const insulation = { ...DEFAULT_INSULATION_CONFIG, ...(rawInsulation || {}) };
 

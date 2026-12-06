@@ -1,11 +1,19 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../store';
 
 export default function FloatingViewControls() {
-  const { uiState, updateUIState, floors } = useProjectStore();
+  const { viewMode, seeThroughMode: rawSeeThroughMode, currentFloor, updateUIState, floors } = useProjectStore(
+    useShallow((state) => ({
+      viewMode: state.uiState.viewMode,
+      seeThroughMode: state.uiState.seeThroughMode,
+      currentFloor: state.uiState.currentFloorView,
+      updateUIState: state.updateUIState,
+      floors: state.floors,
+    }))
+  );
 
-  const cameraMode = uiState.viewMode || '3D';
-  const seeThroughMode = uiState.seeThroughMode || 'solid';
-  const currentFloor = uiState.currentFloorView;
+  const cameraMode = viewMode || '3D';
+  const seeThroughMode = rawSeeThroughMode || 'solid';
 
   return (
     <div style={{

@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../../store';
 import { FlatRoofStyle, InternalWall, RoofConfig, RoofCoversConfig, SaddleRoofStyle, SubObject, TopCoverConfig, Wall } from '../../types';
 import {
@@ -21,7 +22,8 @@ export default function SelectionTab() {
   const {
     dimensions,
     roof,
-    uiState,
+    selectedId,
+    selectedType,
     floors,
     topCover,
     selectObject,
@@ -40,12 +42,34 @@ export default function SelectionTab() {
     setFloorHeight,
     setFloorJoistHeight,
     resetProject,
-  } = useProjectStore();
+  } = useProjectStore(
+    useShallow((state) => ({
+      dimensions: state.dimensions,
+      roof: state.roof,
+      selectedId: state.uiState.selectedId,
+      selectedType: state.uiState.selectedType,
+      floors: state.floors,
+      topCover: state.topCover,
+      selectObject: state.selectObject,
+      addSubObject: state.addSubObject,
+      removeSubObject: state.removeSubObject,
+      updateSubObject: state.updateSubObject,
+      updateInternalWall: state.updateInternalWall,
+      removeInternalWall: state.removeInternalWall,
+      addInternalWall: state.addInternalWall,
+      setRoofConfig: state.setRoofConfig,
+      setTopCoverConfig: state.setTopCoverConfig,
+      roofCovers: state.roofCovers,
+      structuralConfig: state.structuralConfig,
+      setRoofCoversConfig: state.setRoofCoversConfig,
+      setFloorOpening: state.setFloorOpening,
+      setFloorHeight: state.setFloorHeight,
+      setFloorJoistHeight: state.setFloorJoistHeight,
+      resetProject: state.resetProject,
+    }))
+  );
 
   const roofCovers = resolveRoofCovers(rawRoofCovers);
-
-  const selectedId = uiState.selectedId;
-  const selectedType = uiState.selectedType;
 
   // Find currently selected object if any
   let selectedWall: Wall | null = null;

@@ -11,12 +11,13 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
   const selectObject = useProjectStore((state) => state.selectObject);
-  const uiState = useProjectStore((state) => state.uiState);
+  const selectedId = useProjectStore((state) => state.uiState.selectedId);
+  const seeThroughMode = useProjectStore((state) => state.uiState.seeThroughMode);
 
   const { width, depth } = dimensions;
   const floorY = getFloorBaseElevation(floors, floor.level, dimensions, structuralConfig);
   const joistHeight = getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig);
-  const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, floor.id, '#555555');
+  const matProps = getMaterialProps(selectedId, seeThroughMode, floor.id, '#555555');
 
   const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
   const outerW = width + T_total - 2 * wallLayers.outer;
@@ -49,7 +50,7 @@ export default function FloorRenderer({ floor }: { floor: Floor }) {
 
   return (
     <group>
-      {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && (
+      {seeThroughMode !== 'studsOnly' && seeThroughMode !== 'sheathing' && (
         <mesh
           position={[0, floorY - joistHeight, 0]}
           rotation={[-Math.PI / 2, 0, 0]}

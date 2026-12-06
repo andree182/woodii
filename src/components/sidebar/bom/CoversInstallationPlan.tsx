@@ -1,5 +1,6 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../../../store';
-import { calculateCoversBOM } from '../../../utils/coversCalculator';
+import { useCoversBOM } from '../../../utils/useFraming';
 import {
   getFlashingMaterialLabel,
   getGutterMaterialLabel,
@@ -10,12 +11,18 @@ import {
 } from '../../../utils/wallGeometry';
 
 export default function CoversInstallationPlan() {
-  const state = useProjectStore();
-  const coversBOM = calculateCoversBOM(state);
+  const { topCover, wallCovers, rawRoofCovers, roofType } = useProjectStore(
+    useShallow((state) => ({
+      topCover: state.topCover,
+      wallCovers: state.wallCovers,
+      rawRoofCovers: state.roofCovers,
+      roofType: state.roof.type,
+    }))
+  );
+  const coversBOM = useCoversBOM();
 
   const { roof, walls, insulation, flashing, gutters, totals } = coversBOM;
-  const { topCover, wallCovers } = state;
-  const roofCovers = resolveRoofCovers(state.roofCovers);
+  const roofCovers = resolveRoofCovers(rawRoofCovers);
   const hasAnyRoofTrim =
     roofCovers.soffitMaterial !== 'none' ||
     roofCovers.fasciaMaterial !== 'none' ||
@@ -167,7 +174,7 @@ export default function CoversInstallationPlan() {
                   <div>
                     • Metal Roof Flashing ({getFlashingMaterialLabel(flashing.material)}, {(flashing.width * 1000).toFixed(0)}mm strip, {(flashing.overlap * 1000).toFixed(0)}mm lap):{' '}
                     Install <strong style={{ color: '#fff' }}>{flashing.eavePieces} pcs L-profile</strong> drip-edge along eaves/gutters ({flashing.eaveNetMeters.toFixed(1)}m net) and{' '}
-                    <strong style={{ color: '#fff' }}>{flashing.gablePieces} pcs T-profile</strong> water-stop along gable sides{state.roof.type === 'flat' ? ' & high edge' : ''} ({flashing.gableNetMeters.toFixed(1)}m net) — total{' '}
+                    <strong style={{ color: '#fff' }}>{flashing.gablePieces} pcs T-profile</strong> water-stop along gable sides{roofType === 'flat' ? ' & high edge' : ''} ({flashing.gableNetMeters.toFixed(1)}m net) — total{' '}
                     <strong style={{ color: '#fff' }}>{flashing.totalPieces} pcs × {flashing.pieceLength.toFixed(1)}m</strong> ({flashing.totalPurchasedMeters.toFixed(1)}m).
                   </div>
                 )}

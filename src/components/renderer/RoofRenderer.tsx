@@ -22,7 +22,8 @@ export default function RoofRenderer() {
   const dimensions = useProjectStore((state) => state.dimensions);
   const floors = useProjectStore((state) => state.floors);
   const roof = useProjectStore((state) => state.roof);
-  const uiState = useProjectStore((state) => state.uiState);
+  const selectedId = useProjectStore((state) => state.uiState.selectedId);
+  const mode = useProjectStore((state) => state.uiState.seeThroughMode);
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const wallPreset = useProjectStore((state) => state.wallPreset);
   const wallCovers = useProjectStore((state) => state.wallCovers);
@@ -34,7 +35,7 @@ export default function RoofRenderer() {
 
   const { depth } = dimensions;
 
-  if (uiState.seeThroughMode === 'studsOnly') return null;
+  if (mode === 'studsOnly') return null;
 
   const { overhang: eaveOverhang, inclination, type } = roof;
   const angleRad = (inclination * Math.PI) / 180;
@@ -65,8 +66,7 @@ export default function RoofRenderer() {
     gutterShoeY,
   } = envelope;
 
-  const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, 'roof', '#a05040');
-  const mode = uiState.seeThroughMode;
+  const matProps = getMaterialProps(selectedId, mode, 'roof', '#a05040');
   const exteriorPlacement = computeRoofExteriorPlacement(envelope, roofCovers, type, mode);
 
   // Helper: Renders soffit ceiling boards under the overhang
@@ -623,7 +623,7 @@ export default function RoofRenderer() {
     rotation: [number, number, number],
     isFlat = false
   ) => {
-    const isSelected = uiState.selectedId === 'roof';
+    const isSelected = selectedId === 'roof';
     const activeColor = isSelected ? '#ff8c00' : matProps.color;
     const slopeOpacity =
       mode === 'seeThrough' && hoveredPart === partKey ? matProps.opacity * 0.25 : matProps.opacity;
@@ -783,7 +783,7 @@ export default function RoofRenderer() {
         {!matProps.wireframe && isRoofFloorEnabled(roof) && (() => {
           const { outer, middle, inner } = wallLayers;
           const T = outer + middle + inner;
-          const isSelected = uiState.selectedId === 'roof';
+          const isSelected = selectedId === 'roof';
           const layers = [
             { suffix: 'outer', zOffset: inner + middle, depth: outer, color: wallPreset === 'diffusion_closed' ? '#5c3a21' : '#8b5a2b', opacity: mode === 'seeThrough' ? 0.15 : 1.0, xOffset: outer },
             { suffix: 'middle', zOffset: inner, depth: wallPreset === 'diffusion_closed' ? 0 : middle, color: '#ded29e', opacity: mode === 'seeThrough' ? 0.25 : 1.0, xOffset: outer },

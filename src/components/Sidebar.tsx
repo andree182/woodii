@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../store';
 import ProjectsTab from './sidebar/ProjectsTab';
 import GlobalTab from './sidebar/GlobalTab';
@@ -8,12 +9,14 @@ import BOMTab from './sidebar/BOMTab';
 export default function Sidebar() {
   const [activeTab, setActiveTab] = useState<'projects' | 'global' | 'selection' | 'bom'>('projects');
 
-  const {
-    uiState,
-  } = useProjectStore();
-
-  const selectedId = uiState.selectedId;
-  const selectedType = uiState.selectedType;
+  const { selectedId, selectedType, isDragging, draggedType } = useProjectStore(
+    useShallow((state) => ({
+      selectedId: state.uiState.selectedId,
+      selectedType: state.uiState.selectedType,
+      isDragging: state.uiState.isDragging,
+      draggedType: state.uiState.draggedType,
+    }))
+  );
 
   // Automatically switch to selection tab when any element (wall, door/window, floor, roof) is clicked/selected (except when we are on BOM tab)
   useEffect(() => {
@@ -23,8 +26,6 @@ export default function Sidebar() {
   }, [selectedId, selectedType]);
 
   // Automatically switch to global tab if building/wall dimensions are being edited (e.g. via wall dragging handles)
-  const isDragging = uiState.isDragging;
-  const draggedType = uiState.draggedType;
   useEffect(() => {
     if (isDragging && draggedType === 'wallHandle') {
       setActiveTab('global');

@@ -1,11 +1,31 @@
 import { Shape } from 'three';
 import { ThreeEvent } from '@react-three/fiber';
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../../store';
-import { generateFraming } from '../../utils/framingEngine';
+import { useFraming } from '../../utils/useFraming';
 
 export default function FramingRenderer() {
-  const state = useProjectStore();
-  const { floors, roof, uiState, selectObject } = state;
+  const {
+    floors,
+    roof,
+    foundationType,
+    viewMode,
+    currentFloorView,
+    seeThroughMode,
+    selectedId,
+    selectObject,
+  } = useProjectStore(
+    useShallow((state) => ({
+      floors: state.floors,
+      roof: state.roof,
+      foundationType: state.foundation?.type,
+      viewMode: state.uiState.viewMode,
+      currentFloorView: state.uiState.currentFloorView,
+      seeThroughMode: state.uiState.seeThroughMode,
+      selectedId: state.uiState.selectedId,
+      selectObject: state.selectObject,
+    }))
+  );
 
   const totalFloors = floors.length;
 
@@ -19,14 +39,15 @@ export default function FramingRenderer() {
     return -1;
   };
 
-  const activeFloorLevel = uiState.viewMode === 'topDown'
-    ? (uiState.currentFloorView === -1 ? 0 : uiState.currentFloorView)
-    : uiState.currentFloorView;
+  const activeFloorLevel = viewMode === 'topDown'
+    ? (currentFloorView === -1 ? 0 : currentFloorView)
+    : currentFloorView;
 
-  const framingMembers = generateFraming(state);
+  const needsFraming = seeThroughMode !== 'solid' || foundationType === 'screws';
+  const framingMembers = useFraming(needsFraming);
 
   // Filter: in solid mode, only render screws. In seeThrough and studsOnly, render all.
-  const visibleMembers = uiState.seeThroughMode === 'solid'
+  const visibleMembers = seeThroughMode === 'solid'
     ? framingMembers.filter(m => m.type === 'screw')
     : framingMembers;
 
@@ -39,20 +60,20 @@ export default function FramingRenderer() {
         const isRoofMember = member.type === 'rafter' || member.type === 'ridge' || member.id.includes('roof-');
 
         // If top-down view, hide roof members
-        if (uiState.viewMode === 'topDown' && isRoofMember) {
+        if (viewMode === 'topDown' && isRoofMember) {
           return null;
         }
 
         // In top-down view, we only show the active level (screws only on level 0)
-        if (uiState.viewMode === 'topDown') {
+        if (viewMode === 'topDown') {
           if (member.type === 'screw') {
             if (activeFloorLevel !== 0) return null;
           } else {
             if (memberLevel !== activeFloorLevel) return null;
           }
-        } else if (uiState.currentFloorView !== -1) {
-          const isTopFloorView = uiState.currentFloorView === totalFloors - 1 || uiState.currentFloorView === totalFloors;
-          if (memberLevel !== uiState.currentFloorView && !(isRoofMember && isTopFloorView)) {
+        } else if (currentFloorView !== -1) {
+          const isTopFloorView = currentFloorView === totalFloors - 1 || currentFloorView === totalFloors;
+          if (memberLevel !== currentFloorView && !(isRoofMember && isTopFloorView)) {
             return null;
           }
         }
@@ -64,15 +85,15 @@ export default function FramingRenderer() {
         if (member.type === 'screw') woodColor = '#7f8c8d'; // steel gray for ground screws
         
         const wallMatch = member.id.match(/(floor-\d+-wall-(?:front|back|left|right))/);
-        const isSelected = uiState.selectedId && (
-          uiState.selectedId === member.id || 
-          (wallMatch && uiState.selectedId === wallMatch[1]) ||
-          (member.wallId && uiState.selectedId === member.wallId) ||
-          (member.id.includes('roof') && !member.id.includes('floor-roof') && uiState.selectedId === 'roof') ||
+        const isSelected = selectedId && (
+          selectedId === member.id || 
+          (wallMatch && selectedId === wallMatch[1]) ||
+          (member.wallId && selectedId === member.wallId) ||
+          (member.id.includes('roof') && !member.id.includes('floor-roof') && selectedId === 'roof') ||
           (() => {
             const memberLevel = getMemberLevel(member.id);
             if (memberLevel !== -1) {
-              const isFloorSelected = uiState.selectedId === (memberLevel === totalFloors ? 'floor-roof' : `floor-${memberLevel}`);
+              const isFloorSelected = selectedId === (memberLevel === totalFloors ? 'floor-roof' : `floor-${memberLevel}`);
               if (isFloorSelected) {
                 // Only highlight floor frame members, not wall members
                 return !member.id.startsWith('wall-');

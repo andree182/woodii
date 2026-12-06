@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '../../store';
-import { generateFraming, FramingMember } from '../../utils/framingEngine';
+import { FramingMember } from '../../utils/framingEngine';
+import { useFraming } from '../../utils/useFraming';
 import {
   getFloorBaseElevation,
   getFloorHeight,
@@ -127,54 +129,94 @@ export default function BOMTab() {
   const [bomViewMode, setBomViewMode] = useState<'global' | 'walls' | 'installation'>('walls');
   const [expandedWalls, setExpandedWalls] = useState<Record<string, boolean>>({});
 
-  const state = useProjectStore();
-  const { dimensions, floors, uiState, selectObject } = state;
-
-  const selectedId = uiState.selectedId;
-  const selectedType = uiState.selectedType;
-
-  // Generate BOM Grouping
-  const framing = generateFraming(state);
-  const bomListWithIds = groupFramingByCut(framing);
-
-  let total2x4Length = 0;
-  let total2x6Length = 0;
-  let total2x4Count = 0;
-  let total2x6Count = 0;
-
-  bomListWithIds.forEach((item) => {
-    if (item.nominal.includes('2x4')) {
-      total2x4Length += item.length * item.count;
-      total2x4Count += item.count;
-    } else if (item.nominal.includes('2x6')) {
-      total2x6Length += item.length * item.count;
-      total2x6Count += item.count;
-    }
-  });
-
-  const getCutIdentifier = (nominal: string, length: number) => {
-    const found = bomListWithIds.find(
-      (item) => item.nominal === nominal && item.length.toFixed(2) === length.toFixed(2)
-    );
-    return found ? found.idNum : '';
-  };
-
-  const foundationList = groupFramingByCut(
-    framing.filter((m) => m.type === 'screw'),
-    getCutIdentifier
+  const {
+    dimensions,
+    floors,
+    roof,
+    wallLayers,
+    structuralConfig,
+    topCover,
+    roofCovers,
+    selectedId,
+    selectedType,
+    selectObject,
+  } = useProjectStore(
+    useShallow((state) => ({
+      dimensions: state.dimensions,
+      floors: state.floors,
+      roof: state.roof,
+      wallLayers: state.wallLayers,
+      structuralConfig: state.structuralConfig,
+      topCover: state.topCover,
+      roofCovers: state.roofCovers,
+      selectedId: state.uiState.selectedId,
+      selectedType: state.uiState.selectedType,
+      selectObject: state.selectObject,
+    }))
   );
-  const floorList = groupFramingByCut(
-    framing.filter((m) => m.floorId && !m.wallId && (m.type === 'joist' || m.type === 'header')),
-    getCutIdentifier
+
+  // Memoized framing & BOM grouping (unaffected by selection or unrelated UI changes)
+  const framing = useFraming();
+  const drawingState = useMemo(
+    () => useProjectStore.getState(),
+    // Re-snapshot when any geometry/framing input changes so SVG drawings stay in sync
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dimensions, floors, roof, wallLayers, structuralConfig, topCover, roofCovers]
   );
-  const wallList = groupFramingByCut(
-    framing.filter((m) => Boolean(m.wallId)),
-    getCutIdentifier
-  );
-  const roofList = groupFramingByCut(
-    framing.filter((m) => !m.floorId && !m.wallId && m.type !== 'screw'),
-    getCutIdentifier
-  );
+
+  const {
+    bomListWithIds,
+    total2x4Length,
+    total2x6Length,
+    total2x4Count,
+    total2x6Count,
+    getCutIdentifier,
+    foundationList,
+    floorList,
+    wallList,
+    roofList,
+    screwCount,
+  } = useMemo(() => {
+    const allCuts = groupFramingByCut(framing);
+    let len2x4 = 0;
+    let len2x6 = 0;
+    let cnt2x4 = 0;
+    let cnt2x6 = 0;
+
+    allCuts.forEach((item) => {
+      if (item.nominal.includes('2x4')) {
+        len2x4 += item.length * item.count;
+        cnt2x4 += item.count;
+      } else if (item.nominal.includes('2x6')) {
+        len2x6 += item.length * item.count;
+        cnt2x6 += item.count;
+      }
+    });
+
+    const getId = (nominal: string, length: number) => {
+      const found = allCuts.find(
+        (item) => item.nominal === nominal && item.length.toFixed(2) === length.toFixed(2)
+      );
+      return found ? found.idNum : '';
+    };
+
+    return {
+      bomListWithIds: allCuts,
+      total2x4Length: len2x4,
+      total2x6Length: len2x6,
+      total2x4Count: cnt2x4,
+      total2x6Count: cnt2x6,
+      getCutIdentifier: getId,
+      foundationList: groupFramingByCut(framing.filter((m) => m.type === 'screw'), getId),
+      floorList: groupFramingByCut(
+        framing.filter((m) => m.floorId && !m.wallId && (m.type === 'joist' || m.type === 'header')),
+        getId
+      ),
+      wallList: groupFramingByCut(framing.filter((m) => Boolean(m.wallId)), getId),
+      roofList: groupFramingByCut(framing.filter((m) => !m.floorId && !m.wallId && m.type !== 'screw'), getId),
+      screwCount: framing.filter((m) => m.type === 'screw').length,
+    };
+  }, [framing]);
 
   const handleExportBlueprint = () => {
     exportBlueprintToPrintWindow(
@@ -185,8 +227,7 @@ export default function BOMTab() {
     );
   };
 
-  const { doorCount, windowCount, openingCount } = countProjectOpenings(floors);
-  const screwCount = framing.filter((m) => m.type === 'screw').length;
+  const { doorCount, windowCount, openingCount } = useMemo(() => countProjectOpenings(floors), [floors]);
 
   const toggleSelectableSection = (
     key: string,
@@ -373,10 +414,10 @@ export default function BOMTab() {
                                 <FloorDrawing
                                   title={floor.level === 0 ? 'Ground Floor Frame' : `Floor ${floor.level + 1} Frame`}
                                   floorKey={floor.id}
-                                  state={state}
+                                  state={drawingState}
                                   floorMembers={floorJoists}
                                   opening={floor.floorOpening}
-                                  joistHeight={getFloorJoistHeightAtLevel(floor.level, floors, state.roof, state.structuralConfig)}
+                                  joistHeight={getFloorJoistHeightAtLevel(floor.level, floors, roof, structuralConfig)}
                                   getCutIdentifier={getCutIdentifier}
                                 />
                                 <JoistsCutList joists={floorJoists} getCutIdentifier={getCutIdentifier} />
@@ -443,7 +484,7 @@ export default function BOMTab() {
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
                         const floorH = getFloorHeight(floor, dimensions);
-                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, state.structuralConfig);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, structuralConfig);
 
                         return (
                           <WallAccordionCard
@@ -469,7 +510,7 @@ export default function BOMTab() {
                         const isWallSelected = selectedType === 'wall' && selectedId === wallKey;
                         const isExpanded = Boolean(expandedWalls[wallKey]) || isWallSelected;
                         const floorH = getFloorHeight(floor, dimensions);
-                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, state.structuralConfig);
+                        const floorBaseY = getFloorBaseElevation(floors, floor.level, dimensions, structuralConfig);
 
                         return (
                           <WallAccordionCard
@@ -495,7 +536,7 @@ export default function BOMTab() {
                 {/* Roof Framing & Roof Floor Frame */}
                 {(() => {
                   const roofMembers = framing.filter((m) => !m.floorId && !m.wallId && m.id.startsWith('roof-'));
-                  const roofFloorJoists = isRoofFloorEnabled(state.roof)
+                  const roofFloorJoists = isRoofFloorEnabled(roof)
                     ? framing.filter((m) => m.floorId === 'floor-roof')
                     : [];
                   if (roofMembers.length === 0 && roofFloorJoists.length === 0) return null;
@@ -562,10 +603,10 @@ export default function BOMTab() {
                               <FloorDrawing
                                 title="Roof Floor Frame"
                                 floorKey="floor-roof"
-                                state={state}
+                                state={drawingState}
                                 floorMembers={roofFloorJoists}
-                                opening={state.roof.roofOpening}
-                                joistHeight={getFloorJoistHeightAtLevel(floors.length, floors, state.roof, state.structuralConfig)}
+                                opening={roof.roofOpening}
+                                joistHeight={getFloorJoistHeightAtLevel(floors.length, floors, roof, structuralConfig)}
                                 getCutIdentifier={getCutIdentifier}
                               />
                               <JoistsCutList joists={roofFloorJoists} getCutIdentifier={getCutIdentifier} />
@@ -613,7 +654,7 @@ export default function BOMTab() {
                           {isExpanded && (
                             <div style={{ padding: '10px', backgroundColor: '#151515' }}>
                               <RoofDrawing
-                                state={state}
+                                state={drawingState}
                                 roofMembers={roofMembers}
                                 getCutIdentifier={getCutIdentifier}
                               />

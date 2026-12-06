@@ -14,7 +14,10 @@ export default function BuildingRenderer() {
   const roof = useProjectStore((state) => state.roof);
   const wallLayers = useProjectStore((state) => state.wallLayers);
   const structuralConfig = useProjectStore((state) => state.structuralConfig);
-  const uiState = useProjectStore((state) => state.uiState);
+  const viewMode = useProjectStore((state) => state.uiState.viewMode);
+  const currentFloorView = useProjectStore((state) => state.uiState.currentFloorView);
+  const selectedId = useProjectStore((state) => state.uiState.selectedId);
+  const seeThroughMode = useProjectStore((state) => state.uiState.seeThroughMode);
   const selectObject = useProjectStore((state) => state.selectObject);
 
   const { width, depth } = dimensions;
@@ -23,9 +26,9 @@ export default function BuildingRenderer() {
   const joistHeight = getFloorJoistHeightAtLevel(totalFloors, floors, roof, structuralConfig);
 
   // In topDown view, we only want to show the active floor (defaulting to floor 0 if none is selected)
-  const activeFloorLevel = uiState.viewMode === 'topDown'
-    ? (uiState.currentFloorView === -1 ? 0 : uiState.currentFloorView)
-    : uiState.currentFloorView;
+  const activeFloorLevel = viewMode === 'topDown'
+    ? (currentFloorView === -1 ? 0 : currentFloorView)
+    : currentFloorView;
 
   const visibleFloors = activeFloorLevel === -1
     ? floors
@@ -47,8 +50,8 @@ export default function BuildingRenderer() {
       ))}
 
       {/* Ceiling Floor Slab (Attic floor / floor of roof) */}
-      {isRoofFloorEnabled(roof) && uiState.viewMode !== 'topDown' && (uiState.currentFloorView === -1 || uiState.currentFloorView === totalFloors) && (() => {
-        const matProps = getMaterialProps(uiState.selectedId, uiState.seeThroughMode, 'floor-roof', '#666666');
+      {isRoofFloorEnabled(roof) && viewMode !== 'topDown' && (currentFloorView === -1 || currentFloorView === totalFloors) && (() => {
+        const matProps = getMaterialProps(selectedId, seeThroughMode, 'floor-roof', '#666666');
         const T_total = wallLayers.outer + wallLayers.middle + wallLayers.inner;
         const outerW = width + T_total - 2 * wallLayers.outer;
         const outerD = depth + T_total - 2 * wallLayers.outer;
@@ -79,7 +82,7 @@ export default function BuildingRenderer() {
 
         return (
           <group key="floor-roof-group">
-            {uiState.seeThroughMode !== 'studsOnly' && uiState.seeThroughMode !== 'sheathing' && (
+            {seeThroughMode !== 'studsOnly' && seeThroughMode !== 'sheathing' && (
               <mesh
                 position={[0, topElevation - joistHeight, 0]}
                 rotation={[-Math.PI / 2, 0, 0]}
@@ -99,7 +102,7 @@ export default function BuildingRenderer() {
       })()}
       
       {/* Roof: only render if we are viewing all floors or the highest floor */}
-      {uiState.viewMode !== 'topDown' && (uiState.currentFloorView === -1 || uiState.currentFloorView === totalFloors - 1 || uiState.currentFloorView === totalFloors) && <RoofRenderer />}
+      {viewMode !== 'topDown' && (currentFloorView === -1 || currentFloorView === totalFloors - 1 || currentFloorView === totalFloors) && <RoofRenderer />}
 
       {/* 2x4 Framing & Foundation Layer */}
       <FramingRenderer />
